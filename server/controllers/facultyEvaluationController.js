@@ -142,7 +142,7 @@ router.get(
 );
 
 router.post(
-  '/student/:institutionId/enrollment-approval',
+  '/students/:institutionId/enrollment-approvals',
   authenticateToken,
   authorizeRoles('faculty'),
   authorizePermission('view_student_records'),
@@ -308,7 +308,7 @@ router.get(
 );
 
 router.get(
-  '/student/:institutionId',
+  '/students/:institutionId',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   authorizePermission('view_student_records'),
@@ -472,7 +472,7 @@ router.get(
 );
 
 router.put(
-  '/student/:institutionId/progress',
+  '/students/:institutionId/progress',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   authorizePermission('submit_evaluations'),

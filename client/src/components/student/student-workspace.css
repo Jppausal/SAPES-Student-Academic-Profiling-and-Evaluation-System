@@ -1520,7 +1520,7 @@
   background: #f9c74f;
 }
 
-.student-dashboard-hero h2 {
+.student-dashboard-hero :is(h1, h2) {
   color: #ffffff;
   font-size: clamp(28px, 3vw, 38px);
   font-weight: 850;
@@ -2364,7 +2364,7 @@
     align-items: flex-start;
     padding: 24px 20px;
   }
-  .student-dashboard-hero h2 {
+  .student-dashboard-hero :is(h1, h2) {
     font-size: 26px;
   }
   .student-dashboard-hero .student-dashboard-edit-link {

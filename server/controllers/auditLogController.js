@@ -580,7 +580,7 @@ function formatHumanReadableActivity(log, currentUser) {
 }
 
 router.get(
-  '/mine',
+  '/personal',
   authenticateToken,
   authorizeRoles('student', 'faculty'),
   async (req, res) => {

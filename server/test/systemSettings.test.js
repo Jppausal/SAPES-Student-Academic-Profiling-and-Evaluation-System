@@ -102,19 +102,19 @@ test('settings enforce roles and granular permission and reject invalid/secret s
 });
 test('Google OFF rejects direct requests while password login still works; ON restores verification', async t => {
   const { state, request } = await fixture(t); state.integrations.googleAuth.enabled = false;
-  const response = await request('/auth/google', null, { credential: 'fake' }); assert.equal(response.status,503); assert.match((await response.json()).message,/disabled/);
+  const response = await request('/auth/google-identities', null, { credential: 'fake' }); assert.equal(response.status,503); assert.match((await response.json()).message,/disabled/);
   const account = { _id:'507f1f77bcf86cd799439011', role:'admin', username:'test.admin', passwordHash:await bcrypt.hash('Test1234!',4), accountStatus:'active', save:async()=>{} };
   for (const [role, Model] of Object.entries(models)) t.mock.method(Model,'findOne',async()=>role==='admin'?account:null);
   t.mock.method(Session,'create',async()=>({}));
-  assert.equal((await request('/auth/login',null,{username:'test.admin',password:'Test1234!'})).status,200);
+  assert.equal((await request('/auth/sessions',null,{username:'test.admin',password:'Test1234!'})).status,200);
   state.integrations.googleAuth.enabled = true;
   t.mock.method(require('google-auth-library').OAuth2Client.prototype,'verifyIdToken',async()=>{throw Error('invalid token')});
-  assert.equal((await request('/auth/google',null,{credential:'fake'})).status,401);
+  assert.equal((await request('/auth/google-identities',null,{credential:'fake'})).status,401);
 });
 test('SMTP OFF blocks reset before account lookup and transport; ON uses configured transport', async t => {
   const { state, request } = await fixture(t); state.integrations.smtp.enabled = false;
   const transport = t.mock.method(require('nodemailer'),'createTransport',()=>({sendMail:async()=>({})}));
-  assert.equal((await request('/auth/password-reset/request',null,{username:'unknown'})).status,503);
+  assert.equal((await request('/auth/password-resets/requests',null,{username:'unknown'})).status,503);
   await assert.rejects(require('../utils/email').sendPasswordResetCode('test@example.invalid','123456'),/unavailable/);
   assert.equal(transport.mock.callCount(),0);
   state.integrations.smtp.enabled = true;

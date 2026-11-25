@@ -81,7 +81,7 @@ test('enrollment approval updates student status and synchronizes department met
     isVerifiedEnrollmentOfficer: true
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/faculty-evaluations/student/2021301236/enrollment-approval`,
+    `http://127.0.0.1:${server.address().port}/api/faculty-evaluations/students/2021301236/enrollment-approvals`,
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
   );
 

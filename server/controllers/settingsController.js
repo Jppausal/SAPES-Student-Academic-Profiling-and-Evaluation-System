@@ -66,7 +66,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.post('/generate-password', async (req, res) => {
+router.post('/passwords', async (req, res) => {
   try {
     const result = await generatePassword({ length: req.query.length });
     res.json({ success: true, data: result });
@@ -136,7 +136,7 @@ router.put('/', async (req, res) => {
 });
 
 // Endpoint to dispatch a 6-digit MFA security verification code to administrator email
-router.post('/credentials/send-mfa', mfaSendLimiter, async (req, res) => {
+router.post('/credential-mfa-requests', mfaSendLimiter, async (req, res) => {
   try {
     const { integration } = req.body || {};
     const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator'];
@@ -213,7 +213,7 @@ router.post('/credentials/send-mfa', mfaSendLimiter, async (req, res) => {
 });
 
 // Endpoint to actively verify a credential against the provider before saving or from overview
-router.post('/credentials/verify', credentialVerifyLimiter, async (req, res) => {
+router.post('/credential-verifications', credentialVerifyLimiter, async (req, res) => {
   try {
     const { integration, customKey, customSecretKey, useActive } = req.body || {};
     const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator'];

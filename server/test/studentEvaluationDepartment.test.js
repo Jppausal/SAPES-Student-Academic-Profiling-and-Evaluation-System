@@ -92,7 +92,7 @@ test('saving an officer evaluation persists the decision and remarks within depa
     isVerifiedEnrollmentOfficer: true
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/students/2021301234/evaluation`,
+    `http://127.0.0.1:${server.address().port}/api/students/2021301234/evaluations`,
     {
       method: 'PUT',
       headers: {
