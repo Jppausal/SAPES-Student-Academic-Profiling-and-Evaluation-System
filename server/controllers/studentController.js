@@ -40,14 +40,14 @@ const TECHNOLOGY_PROGRAMS = [
   'Automotive Technology'
 ];
 
-router.use('/reports/export', (req, res, next) => {
+router.use('/report-exports', (req, res, next) => {
   if (!req.headers.authorization) {
     return res.status(401).json({ success: false, message: 'Authentication required' });
   }
   next();
 });
 
-router.put('/:institutionId/classification', authenticateToken, authorizeRoles('faculty', 'admin'), authorizeAnyPermission('submit_evaluations', 'manage_academic_records'), async (req, res) => {
+router.put('/:institutionId/classifications', authenticateToken, authorizeRoles('faculty', 'admin'), authorizeAnyPermission('submit_evaluations', 'manage_academic_records'), async (req, res) => {
   try {
     const profileUpdate = validateAndNormalizeStudentProfile({ classification: req.body?.classification }, { allowClassification: true });
     if (profileUpdate.error) return res.status(400).json({ success: false, message: profileUpdate.error });
@@ -95,7 +95,7 @@ router.post('/:institutionId/schedule-conflicts', authenticateToken, authorizeRo
 
 // Record an authorized student status update and preserve its history
 router.put(
-  '/:institutionId/status',
+  '/:institutionId/statuses',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   authorizeAnyPermission('submit_evaluations', 'manage_academic_records'),
@@ -283,7 +283,7 @@ router.put(
 
 // Create or update the current faculty evaluation for a student
 router.put(
-  '/:institutionId/evaluation',
+  '/:institutionId/evaluations',
   authenticateToken,
   authorizeRoles('faculty'),
   authorizePermission('submit_evaluations'),
@@ -456,7 +456,7 @@ router.put(
 
 // Enrollment totals for College of Technologies programs
 router.get(
-  '/search',
+  '/student-results',
   authenticateToken,
   authorizeRoles('admin', 'faculty'),
   authorizeAnyPermission('view_student_records', 'view_reports'),
@@ -507,7 +507,7 @@ router.get(
 
 // Dedicated export endpoint strictly restricted to authorized administrators with export_reports permission (A119, A121)
 router.get(
-  '/reports/export',
+  '/report-exports',
   authenticateToken,
   authorizeRoles('admin'),
   authorizePermission('export_reports'),
@@ -535,7 +535,7 @@ router.get(
 
 // Automated audit logging endpoint for report exports (A120, A121, A122)
 router.post(
-  '/reports/audit-export',
+  '/report-exports',
   authenticateToken,
   authorizeRoles('admin'),
   authorizePermission('export_reports'),
@@ -599,7 +599,7 @@ router.post(
 
 // Automated audit logging endpoint for major report modifications (A120)
 router.post(
-  '/reports/audit-modify',
+  '/report-modifications',
   authenticateToken,
   authorizeRoles('admin'),
   authorizeAnyPermission('view_reports', 'export_reports', 'manage_system_settings'),
@@ -717,7 +717,7 @@ router.get(
 
 // A115: Bulk student and academic record ingestion (admin only)
 router.post(
-  '/bulk-import',
+  '/student-imports',
   authenticateToken,
   authorizeRoles('admin'),
   authorizeAnyPermission('manage_academic_records', 'manage_users'),

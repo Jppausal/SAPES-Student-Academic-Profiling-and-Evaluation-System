@@ -60,7 +60,7 @@ test('student search suggestions are limited to the signed-in officer department
     isVerifiedEnrollmentOfficer: true
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/students/search?q=Jamie`,
+    `http://127.0.0.1:${server.address().port}/api/students/student-results?q=Jamie`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
 

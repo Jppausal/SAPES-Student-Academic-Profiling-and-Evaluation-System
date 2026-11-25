@@ -72,7 +72,7 @@ test('restored faculty sessions retain enrollment officer department metadata', 
     isVerifiedEnrollmentOfficer: account.isVerifiedEnrollmentOfficer
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/auth/session`,
+    `http://127.0.0.1:${server.address().port}/api/auth/sessions`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
 
@@ -138,7 +138,7 @@ test('student login authenticates from the Student collection', async (t) => {
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -209,7 +209,7 @@ test('login accepts legacy plain-text password hashes for existing accounts', as
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -257,7 +257,7 @@ test('admin login resolves accounts from the admin users collection', async (t) 
   });
 
   const address = server.address();
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/login`, {
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: 'registrar', password: 'admin-password' })
@@ -320,7 +320,7 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const facultyResponse = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -432,7 +432,7 @@ test('Google student sign-in creates an enrolled account from the verified ident
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/google`;
+  const baseUrl =   `http://127.0.0.1:${address.port}/api/auth/google-identities`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -529,7 +529,7 @@ test('Google student sign-in links to existing student profile by institutionId 
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/google`;
+  const baseUrl =   `http://127.0.0.1:${address.port}/api/auth/google-identities`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

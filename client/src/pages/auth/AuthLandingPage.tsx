@@ -49,7 +49,7 @@ export function AuthLandingPage({ onLogin }: AuthLandingPageProps) {
   }, []);
 
   return (
-    <div id="top" className="min-h-screen bg-brand-900 text-white">
+    <div id="top" className="min-h-screen min-h-[100dvh] bg-brand-900 text-white">
       <header className="fixed inset-x-0 top-0 z-20 border-b border-white/15 bg-brand-900/40 text-white backdrop-blur-sm">
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
           <a href="#top" onClick={() => setActiveSection('top')} className="flex items-center gap-3">
@@ -99,7 +99,7 @@ export function AuthLandingPage({ onLogin }: AuthLandingPageProps) {
       <main>
         <section
           ref={heroRef}
-          className="relative isolate flex min-h-screen min-h-[100svh] items-center bg-brand-900 px-5 pb-16 pt-28 sm:px-8 sm:pt-32 lg:px-10"
+          className="relative isolate flex min-h-screen min-h-[100dvh] items-center bg-brand-900 px-5 pb-16 pt-28 sm:px-8 sm:pt-32 lg:px-10"
         >
           <AuthBackground style={{ opacity: 'var(--landing-fade, 1)' }} />
 
