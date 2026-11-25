@@ -128,7 +128,7 @@ test('Optimistic Concurrency Control (OCC) detects stale expectedVersion and ret
   t.mock.method(FacultyEvaluation, 'findOne', () => existingEval);
 
   // Attempting to update with stale expectedVersion: 0 must trigger 409 Conflict
-  const conflictRes = await request(`/students/${institutionId}/evaluation`, 'faculty', {
+  const conflictRes = await request(`/students/${institutionId}  /evaluations`, 'faculty', {
     evaluationStatus: 'eligible',
     expectedVersion: 0,
     remarks: 'Attempting update with stale version 0'
@@ -142,7 +142,7 @@ test('Optimistic Concurrency Control (OCC) detects stale expectedVersion and ret
   assert.match(conflictBody.message, /updated by another concurrent session/i);
 
   // Updating with matching expectedVersion: 1 succeeds
-  const successRes = await request(`/students/${institutionId}/evaluation`, 'faculty', {
+  const successRes = await request(`/students/${institutionId}/evaluations`, 'faculty', {
     evaluationStatus: 'eligible',
     expectedVersion: 1,
     remarks: 'Valid update with version 1'
@@ -173,7 +173,7 @@ test('Mongoose VersionError triggers HTTP 409 CONCURRENCY_CONFLICT on concurrent
 
   t.mock.method(FacultyEvaluation, 'findOne', () => racingEval);
 
-  const res = await request(`/students/${institutionId}/evaluation`, 'faculty', {
+  const res = await request(`/students/${institutionId}/evaluations`, 'faculty', {
     evaluationStatus: 'eligible',
     remarks: 'Race condition simulation'
   });
@@ -188,7 +188,7 @@ test('Mongoose VersionError triggers HTTP 409 CONCURRENCY_CONFLICT on concurrent
 test('Student status update executes within transaction and logs audit and history atomically', async (t) => {
   const { request, institutionId } = await createFixture(t);
 
-  const res = await request(`/students/${institutionId}/status`, 'faculty', {
+  const res = await request(`/students/${institutionId}/statuses`, 'faculty', {
     status: 'Academic Probation',
     reason: 'Failed more than 2 major subjects',
     remarks: 'Under advisement'

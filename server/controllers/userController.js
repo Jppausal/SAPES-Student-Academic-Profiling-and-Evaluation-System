@@ -551,7 +551,7 @@ router.put(
 );
 
 router.put(
-  '/:userId/status',
+  '/:userId/statuses',
   authenticateToken,
   authorizeRoles('admin'),
   authorizePermission('manage_users'),

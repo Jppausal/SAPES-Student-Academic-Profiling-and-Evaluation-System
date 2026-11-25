@@ -147,7 +147,7 @@ test('faculty workspace returns the complete student profile including medical d
     isVerifiedEnrollmentOfficer: true
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/faculty-evaluations/student/${student.institutionId}`,
+    `http://127.0.0.1:${server.address().port}/api/faculty-evaluations/students/${student.institutionId}`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
 
