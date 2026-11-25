@@ -207,7 +207,7 @@ export const AdminPortal: React.FC = () => {
                     <th className="py-3 px-4">Identifier / ID</th>
                     <th className="py-3 px-4">Department</th>
                     <th className="py-3 px-4">Account Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -257,23 +257,8 @@ export const AdminPortal: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-center">
                         <div className="admin-row-actions">
-                          <select
-                            value={u.accountStatus || (u.isActive ? 'active' : 'inactive')}
-                            onChange={(event) => handleStatusSelect(
-                              u.id,
-                              u.role,
-                              event.target.value as 'active' | 'inactive' | 'suspended'
-                            )}
-                            disabled={statusLoadingId === u.id}
-                            className="admin-status-control"
-                            aria-label={`Status for ${u.username}`}
-                          >
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                            <option value="suspended">Suspended</option>
-                          </select>
                           <button
                             onClick={() => {
                               setUserToEdit(u);
@@ -303,6 +288,16 @@ export const AdminPortal: React.FC = () => {
                               title="Reactivate Account"
                             >
                               Reactivate
+                            </button>
+                          )}
+                          {u.accountStatus !== 'suspended' && (
+                            <button
+                              onClick={() => handleStatusSelect(u.id, u.role, 'suspended')}
+                              disabled={statusLoadingId === u.id}
+                              className="admin-warning-button min-h-0 px-2.5 py-1.5 text-[11px]"
+                              title="Suspend Account"
+                            >
+                              Suspend
                             </button>
                           )}
                         </div>

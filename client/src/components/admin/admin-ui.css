@@ -74,7 +74,8 @@
 .admin-primary-button,
 .admin-secondary-button,
 .admin-danger-button,
-.admin-success-button {
+.admin-success-button,
+.admin-warning-button {
   display: inline-flex;
   min-height: 40px;
   align-items: center;
@@ -120,6 +121,12 @@
   border: 1px solid #bbf7d0;
   background: #fff;
   color: #167647;
+}
+
+.admin-warning-button {
+  border: 1px solid #fde68a;
+  background: #fff;
+  color: #b45309;
 }
 
 .admin-shell button:focus-visible,
