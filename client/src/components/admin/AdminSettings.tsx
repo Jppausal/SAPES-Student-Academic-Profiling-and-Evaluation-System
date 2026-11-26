@@ -70,8 +70,16 @@ const descriptions: Record<IntegrationName, { title: string; description: string
   },
 };
 
-export function AdminSettings({ onAudit }: { onAudit: () => void }) {
-  const [section, setSection] = useState('General');
+type AdminSettingsScope = 'admin' | 'superadmin';
+
+export function AdminSettings({
+  onAudit,
+  scope = 'admin',
+}: {
+  onAudit?: () => void;
+  scope?: AdminSettingsScope;
+}) {
+  const [section, setSection] = useState(scope === 'admin' ? 'Academic' : 'General');
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -298,10 +306,11 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
   };
 
   useEffect(() => {
+    if (scope !== 'admin') return;
     fetchActiveAcademicPeriod()
       .then(setPeriod)
       .catch((reason) => console.error('Academic period load error:', reason));
-  }, []);
+  }, [scope]);
 
   const handleSavePeriod = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -320,6 +329,7 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
   };
 
   useEffect(() => {
+    if (scope !== 'superadmin') return;
     fetchIntegrationSettings(true)
       .then((loadedSettings) => {
         setSettings(loadedSettings);
@@ -337,7 +347,7 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
         setHealthOk(false);
         setHealth('API unreachable');
       });
-  }, []);
+  }, [scope]);
 
   async function toggle(name: IntegrationName, enabled: boolean) {
     setSaving(true);
@@ -353,7 +363,9 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
     }
   }
 
-  const categories = ['General', 'Security', 'Academic', 'System & Audit', 'App settings'];
+  const categories = scope === 'admin'
+    ? ['Academic']
+    : ['General', 'Security', 'System & Audit', 'App settings'];
 
   return (
     <div className="admin-page-stack">
@@ -361,9 +373,13 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
         <div className="flex items-center gap-3">
           <span className="admin-heading-icon"><Sliders className="h-5 w-5" /></span>
           <div>
-            <h2 className="text-lg font-bold">System Settings &amp; Access Controls</h2>
+            <h2 className="text-lg font-bold">
+              {scope === 'admin' ? 'Academic Period Operations' : 'System Settings & Access Controls'}
+            </h2>
             <p className="text-sm text-slate-600">
-              Manage system configuration, security policies, and integrations necessary for the secure operation of SAPES.
+              {scope === 'admin'
+                ? 'Manage the active academic year, semester, and advising window.'
+                : 'Manage system configuration, security policies, and integrations necessary for the secure operation of SAPES.'}
             </p>
           </div>
         </div>
@@ -679,7 +695,7 @@ export function AdminSettings({ onAudit }: { onAudit: () => void }) {
             <button
               type="button"
               className="admin-primary-button"
-              onClick={onAudit}
+              onClick={() => onAudit?.()}
             >
               Open Audit Logs
             </button>

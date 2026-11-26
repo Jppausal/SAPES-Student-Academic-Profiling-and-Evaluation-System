@@ -7,9 +7,10 @@ const { OAuth2Client } = require('google-auth-library');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const authRoutes = require('../routes/authRoutes');
-const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student };
+const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student, superadmin: SuperAdminUser };
 test.beforeEach(t => {
   t.mock.method(require('../models/SystemSettings'), 'findById', () => ({ lean: async () => null }));
 });
@@ -265,6 +266,49 @@ test('admin login resolves accounts from the admin users collection', async (t) 
 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).user.role, 'admin');
+});
+
+test('superadmin login resolves accounts from its isolated account collection', async (t) => {
+  const originalFindOnes = Object.fromEntries(
+    Object.entries(accountModels).map(([role, AccountModel]) => [role, AccountModel.findOne])
+  );
+  const originalCreateSessionToken = SessionToken.create;
+  const originalJwtSecret = process.env.JWT_SECRET;
+  mockAccountCollections([{
+    _id: 'superadmin-account-id',
+    username: 'system.owner',
+    email: 'system.owner@buksu.edu.ph',
+    passwordHash: await bcrypt.hash('superadmin-password', 4),
+    role: 'superadmin',
+    accountStatus: 'active',
+    save: async () => {}
+  }]);
+  SessionToken.create = async () => ({});
+  process.env.JWT_SECRET = 'test-secret';
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/auth', authRoutes);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    for (const [role, AccountModel] of Object.entries(accountModels)) {
+      AccountModel.findOne = originalFindOnes[role];
+    }
+    SessionToken.create = originalCreateSessionToken;
+    if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalJwtSecret;
+  });
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'system.owner@buksu.edu.ph', password: 'superadmin-password' })
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).user.role, 'superadmin');
 });
 
 test('login authenticates faculty by email and keeps legacy username fallback', async (t) => {

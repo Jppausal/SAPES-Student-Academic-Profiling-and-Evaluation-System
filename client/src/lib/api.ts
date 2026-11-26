@@ -39,7 +39,7 @@ export interface ApiUser {
   designation?: string;
   departmentCode?: string;
   isVerifiedEnrollmentOfficer?: boolean;
-  role: 'student' | 'faculty' | 'admin';
+  role: 'student' | 'faculty' | 'admin' | 'superadmin';
   accountStatus: 'active' | 'inactive' | 'suspended';
   createdAt?: string;
 }
@@ -61,7 +61,7 @@ export interface SessionUser {
 
 export interface ApiAuditLog {
   _id?: string;
-  userId: { username: string; role: 'student' | 'faculty' | 'admin' } | null;
+  userId: { username: string; role: 'student' | 'faculty' | 'admin' | 'superadmin' } | null;
   userRole?: string;
   userModel?: string;
   action: string;

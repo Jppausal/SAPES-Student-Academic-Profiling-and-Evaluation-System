@@ -22,7 +22,7 @@ router.get('/active', authenticateToken, async (_req, res) => {
   }
 });
 
-// PUT /api/academic-periods/active - restricted to admin with permission
+// PUT /api/academic-periods/active - restricted to operational admins
 router.put(
   '/active',
   authenticateToken,

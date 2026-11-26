@@ -10,13 +10,13 @@ const auditLogSchema = new mongoose.Schema(
 
     userRole: {
       type: String,
-      enum: ['student', 'faculty', 'admin'],
+      enum: ['student', 'faculty', 'admin', 'superadmin'],
       required: true
     },
 
     userModel: {
       type: String,
-      enum: ['AdminUser', 'FacultyUser', 'Student'],
+      enum: ['AdminUser', 'SuperAdminUser', 'FacultyUser', 'Student'],
       required: true
     },
 

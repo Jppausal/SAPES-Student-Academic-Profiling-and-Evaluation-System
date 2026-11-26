@@ -34,12 +34,14 @@ interface UserManagementModalProps {
   isOpen: boolean;
   onClose: () => void;
   userToEdit?: UserAccount | null;
+  roleChoices?: readonly ('admin' | 'superadmin')[];
 }
 
 export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   isOpen,
   onClose,
   userToEdit,
+  roleChoices,
 }) => {
   const { createUserAccount, saveUserAccount } = useApp();
 
@@ -95,7 +97,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       setFirstName('');
       setLastName('');
       setEmail('');
-      setRole('student');
+      setRole(roleChoices?.[0] || 'student');
       setStudentNumber('');
       setFacultyId('');
       setDepartment(TECHNOLOGY_PROGRAMS[0].value);
@@ -105,7 +107,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       setCopiedPassword(false);
     }
     setError('');
-  }, [userToEdit, isOpen]);
+  }, [userToEdit, isOpen, roleChoices]);
 
   const handleRoleChange = (newRole: UserRole) => {
     setRole(newRole);
@@ -120,8 +122,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       setDepartment(TECHNOLOGY_PROGRAMS[0].value);
     } else if (newRole === 'faculty') {
       setDepartment(FACULTY_DEPARTMENTS[0].name);
-    } else if (newRole === 'admin') {
-      setDepartment('Office of the Registrar');
+    } else if (newRole === 'admin' || newRole === 'superadmin') {
+      setDepartment(newRole === 'superadmin' ? 'System Governance' : 'Office of the Registrar');
     }
   };
 
@@ -281,17 +283,18 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       return;
     }
 
-    if (role === 'admin') {
+    if (role === 'admin' || role === 'superadmin') {
       if (!username.trim()) {
-        setError('Administrator username is required.');
+        setError(`${role === 'superadmin' ? 'Superadmin' : 'Administrator'} username is required.`);
         return;
       }
-      if (!email.trim() || !email.toLowerCase().endsWith('@buksu.edu.ph')) {
-        setError('A valid institutional email ending with @buksu.edu.ph is required.');
+      if (!/^[^\s@]+@(?:[a-z0-9-]+\.)*buksu\.edu\.ph$/i.test(email.trim())) {
+        setError('A valid BukSU institutional email is required.');
         return;
       }
-      if (!userToEdit && password.length < 8) {
-        setError('Temporary password must be at least 8 characters.');
+      const minimumPasswordLength = role === 'superadmin' ? 12 : 8;
+      if (!userToEdit && password.length < minimumPasswordLength) {
+        setError(`Temporary password must be at least ${minimumPasswordLength} characters.`);
         return;
       }
 
@@ -301,25 +304,25 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
           await createUserAccount({
             username: username.trim(),
             password,
-            role: 'admin',
+            role,
             accountStatus,
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             email: email.trim(),
             studentNumber: '',
             employeeId: '',
-            department: 'Office of the Registrar',
+            department: role === 'superadmin' ? 'System Governance' : 'Office of the Registrar',
           });
         } else {
-          await saveUserAccount(userToEdit.id, 'admin', {
+          await saveUserAccount(userToEdit.id, role, {
             username: username.trim(),
-            role: 'admin',
+            role,
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             email: email.trim(),
             studentNumber: '',
             employeeId: '',
-            department: 'Office of the Registrar',
+            department: role === 'superadmin' ? 'System Governance' : 'Office of the Registrar',
             accountStatus,
             ...(password ? { password } : {}),
           });
@@ -334,12 +337,27 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
+  const accountRoleOptions = roleChoices
+    ? roleChoices.map((accountRole) => ({
+        id: accountRole,
+        label: accountRole === 'superadmin' ? 'Superadmin' : 'Administrator',
+        icon: ShieldCheck,
+        badge: accountRole === 'superadmin' ? 'System Governance' : 'Operational Admin',
+      }))
+    : [
+        { id: 'student' as UserRole, label: 'Student', icon: GraduationCap, badge: 'Portal Access' },
+        { id: 'faculty' as UserRole, label: 'Faculty', icon: Users, badge: 'Evaluator & Officer' },
+        { id: 'admin' as UserRole, label: 'Registrar Admin', icon: ShieldCheck, badge: 'Full Admin Scope' },
+      ];
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={userToEdit ? 'Update Authorized User Account' : 'Create New Authorized User Account'}
-      subtitle="Configure role-based access permissions for Student, Faculty, or Administrator."
+      title={userToEdit ? 'Update Authorized User Account' : roleChoices ? 'Create Admin / Superadmin Account' : 'Create New Authorized User Account'}
+      subtitle={roleChoices
+        ? 'Create accounts with operational admin or system governance access.'
+        : 'Configure role-based access permissions for Student, Faculty, or Administrator.'}
       maxWidth="xl"
       actions={
         <div className="flex w-full flex-col-reverse justify-end gap-2 sm:flex-row sm:items-center">
@@ -368,12 +386,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
           <label className="admin-control-label">
             System Role & Access Tier <span className="text-rose-500">*</span>
           </label>
-          <div className="grid grid-cols-3 gap-2 mt-1">
-            {[
-              { id: 'student' as UserRole, label: 'Student', icon: GraduationCap, badge: 'Portal Access' },
-              { id: 'faculty' as UserRole, label: 'Faculty', icon: Users, badge: 'Evaluator & Officer' },
-              { id: 'admin' as UserRole, label: 'Registrar Admin', icon: ShieldCheck, badge: 'Full Admin Scope' },
-            ].map(({ id, label, icon: Icon, badge }) => {
+          <div className={`grid ${roleChoices ? 'grid-cols-2' : 'grid-cols-3'} gap-2 mt-1`}>
+            {accountRoleOptions.map(({ id, label, icon: Icon, badge }) => {
               const isSelected = role === id;
               const isDisabled = Boolean(userToEdit && id !== userToEdit.role);
               return (
@@ -608,7 +622,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
         )}
 
         {/* Dynamic Fields for Admin */}
-        {role === 'admin' && (
+        {(role === 'admin' || role === 'superadmin') && (
           <div className="space-y-4 pt-2">
             {/* Names */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -644,7 +658,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="admin-control-label">
-                  Admin Username / Handle <span className="text-rose-500">*</span>
+                  {role === 'superadmin' ? 'Superadmin' : 'Admin'} Username / Handle <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -674,9 +688,13 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 flex items-start gap-3">
               <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <h5 className="text-xs font-bold text-amber-900">System-Wide Registrar Administration Scope</h5>
+                <h5 className="text-xs font-bold text-amber-900">
+                  {role === 'superadmin' ? 'System Governance Scope' : 'Operational Administration Scope'}
+                </h5>
                 <p className="text-[11px] text-amber-800/90 mt-0.5 leading-relaxed">
-                  This user will possess administrative authority across all College of Technologies departments, including student masterlists, academic records, account authorizations, and system audit logs.
+                  {role === 'superadmin'
+                    ? 'This user can manage administrator and superadmin accounts, system policy, integrations, and security oversight.'
+                    : 'This user can manage student and faculty operations, academic records, imports, and reports.'}
                 </p>
               </div>
             </div>
@@ -707,14 +725,14 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             <input
               type={showPassword ? 'text' : 'password'}
               required={!userToEdit}
-              minLength={8}
+              minLength={role === 'superadmin' ? 12 : 8}
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
                 setCopiedPassword(false);
               }}
               className="w-full px-3 py-2 pr-20 font-mono text-xs rounded-lg border border-slate-200 text-slate-900 outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-              placeholder={userToEdit ? 'Leave blank to keep current password' : 'At least 8 characters (e.g. BukSU#2026!)'}
+              placeholder={userToEdit ? 'Leave blank to keep current password' : `At least ${role === 'superadmin' ? 12 : 8} characters`}
             />
             <div className="absolute right-1.5 flex items-center gap-1">
               {password && (
@@ -747,7 +765,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             <p className="text-[11px] text-slate-500">
               {userToEdit
                 ? 'Only enter a value if you wish to reset the user’s password.'
-                : 'Minimum 8 characters. Share this temporary password securely with the user.'}
+                : `Minimum ${role === 'superadmin' ? 12 : 8} characters. Share this temporary password securely with the user.`}
             </p>
             {passwordGenNotice && (
               <span className="text-[11px] font-medium text-emerald-600">

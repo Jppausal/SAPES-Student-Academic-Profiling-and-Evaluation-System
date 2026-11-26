@@ -646,6 +646,9 @@ router.post('/google-identities', async (req, res) => {
     if (identityLookup.ambiguous) {
       return res.status(409).json({ success: false, message: 'This email matches multiple SAPES accounts.' });
     }
+    if (role === 'superadmin') {
+      return res.status(403).json({ success: false, message: 'Superadmin accounts must use password sign-in' });
+    }
 
     const { firstName, lastName } = getGoogleName(payload);
     if (studentMatch) {

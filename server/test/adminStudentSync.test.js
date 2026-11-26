@@ -90,7 +90,7 @@ test('account status changes target the selected role collection only', async t 
   assert.equal(student.accountStatus, 'suspended');
   assert.equal(JSON.stringify(student.personalInformation), profileBefore);
 
-  assert.equal((await put(`/users/${admin._id}/statuses?role=admin`, { accountStatus: 'inactive' })).status, 400);
+  assert.equal((await put(`/users/${admin._id}/statuses?role=admin`, { accountStatus: 'inactive' })).status, 403);
   assert.equal(admin.accountStatus, 'active');
   assert.equal(revokedSessions.mock.callCount(), 0);
 });

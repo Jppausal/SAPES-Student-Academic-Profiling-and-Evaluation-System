@@ -3,7 +3,8 @@ const RolePermission = require('../models/RolePermission');
 const DEFAULT_PERMISSIONS = {
   student: ['view_own_profile', 'edit_own_profile', 'view_own_academic_record', 'view_own_audit_logs'],
   faculty: ['view_student_records', 'submit_evaluations'],
-  admin: ['manage_users', 'manage_academic_records', 'view_reports', 'export_reports', 'view_audit_logs']
+  admin: ['manage_users', 'manage_academic_records', 'view_reports', 'export_reports'],
+  superadmin: ['manage_users', 'view_audit_logs', 'manage_system_settings']
 };
 
 const authorizePermission = (permission) => async (req, res, next) => {

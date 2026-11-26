@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const RolePermission = require('../models/RolePermission');
 const AuditLog = require('../models/AuditLog');
@@ -30,7 +31,7 @@ const query = value => {
   result.lean = async () => value;
   return result;
 };
-const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student };
+const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student, superadmin: SuperAdminUser };
 
 function mockIdentifierLookup(t, role, value) {
   for (const [accountRole, Model] of Object.entries(accountModels)) {
