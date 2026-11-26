@@ -121,12 +121,13 @@ const createApplicationToken = (user) => {
 
 router.post('/sessions', checkLoginRateLimit, verifyHuman, async (req, res) => {
   try {
-    const { username, password } = req.body || {};
-    if (typeof username !== 'string' || !username.trim() || typeof password !== 'string' || !password) {
-      return res.status(400).json({ success: false, message: 'Username and password are required' });
+    const { email, username, password } = req.body || {};
+    const loginIdentifierInput = email ?? username;
+    if (typeof loginIdentifierInput !== 'string' || !loginIdentifierInput.trim() || typeof password !== 'string' || !password) {
+      return res.status(400).json({ success: false, message: 'Email/username and password are required' });
     }
 
-    const loginIdentifier = username.trim();
+    const loginIdentifier = loginIdentifierInput.trim();
     const { account, role, ambiguous } = await findAccountByIdentifier(
       loginIdentifier,
       ['email', 'username', 'institutionId', 'studentNumber'],
