@@ -9,12 +9,11 @@ export class RateLimitError extends Error {
 }
 
 const publicAuthPaths = new Set([
-  '/api/auth/login',
-  '/api/auth/google',
-  '/api/auth/logout',
-  '/api/auth/password-reset/request',
-  '/api/auth/password-reset/verify',
-  '/api/auth/password-reset/confirm',
+  '/api/auth/sessions',
+  '/api/auth/google-identities',
+  '/api/auth/password-resets/requests',
+  '/api/auth/password-resets/verifications',
+  '/api/auth/password-resets',
 ]);
 
 export type ServerStatus = 'checking' | 'online' | 'offline';
@@ -40,7 +39,7 @@ export interface ApiUser {
   designation?: string;
   departmentCode?: string;
   isVerifiedEnrollmentOfficer?: boolean;
-  role: 'student' | 'faculty' | 'admin';
+  role: 'student' | 'faculty' | 'admin' | 'superadmin';
   accountStatus: 'active' | 'inactive' | 'suspended';
   createdAt?: string;
 }
@@ -62,7 +61,7 @@ export interface SessionUser {
 
 export interface ApiAuditLog {
   _id?: string;
-  userId: { username: string; role: 'student' | 'faculty' | 'admin' } | null;
+  userId: { username: string; role: 'student' | 'faculty' | 'admin' | 'superadmin' } | null;
   userRole?: string;
   userModel?: string;
   action: string;
@@ -134,7 +133,7 @@ export async function loginRequest(username: string, password: string, recaptcha
     success: true;
     token: string;
     user: SessionUser;
-  }>('/api/auth/login', {
+  }>('/api/auth/sessions', {
     method: 'POST',
     body: JSON.stringify({ username, password, recaptchaToken }),
   });
@@ -145,20 +144,20 @@ export async function googleLoginRequest(credential: string) {
     success: true;
     token: string;
     user: SessionUser;
-  }>('/api/auth/google', {
+  }>('/api/auth/google-identities', {
     method: 'POST',
     body: JSON.stringify({ credential }),
   });
 }
 
 export async function logoutRequest() {
-  return request<{ success: true; message: string }>('/api/auth/logout', {
-    method: 'POST',
+  return request<{ success: true; message: string }>('/api/auth/sessions', {
+    method: 'DELETE',
   });
 }
 
 export async function requestPasswordReset(username: string, recaptchaToken?: string) {
-  return request<{ success: true; message: string }>('/api/auth/password-reset/request', {
+  return request<{ success: true; message: string }>('/api/auth/password-resets/requests', {
     method: 'POST', body: JSON.stringify({ username, recaptchaToken })
   });
 }
@@ -184,15 +183,15 @@ export async function saveUserSettings(preferences: UserNotificationPreferences 
 }
 
 export async function changePassword(currentPassword: string, newPassword: string) {
-  return request<{ success: boolean; message: string }>('/api/auth/change-password', {
+  return request<{ success: boolean; message: string }>('/api/auth/passwords', {
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword })
   });
 }
 
-export async function verifyPasswordReset(username: string, code: string) { return request<{ success: true; resetAuthorization: string }>('/api/auth/password-reset/verify', { method: 'POST', body: JSON.stringify({ username, code }) }); }
+export async function verifyPasswordReset(username: string, code: string) { return request<{ success: true; resetAuthorization: string }>('/api/auth/password-resets/verifications', { method: 'POST', body: JSON.stringify({ username, code }) }); }
 export async function confirmPasswordReset(resetAuthorization: string, newPassword: string) {
-  return request<{ success: true; message: string }>('/api/auth/password-reset/confirm', {
+  return request<{ success: true; message: string }>('/api/auth/password-resets', {
     method: 'POST', body: JSON.stringify({ resetAuthorization, newPassword })
   });
 }
@@ -227,7 +226,7 @@ export async function createUser(payload: {
 
 export async function updateUserStatus(userId: string, role: ApiUser['role'], accountStatus: ApiUser['accountStatus']) {
   const response = await request<{ success: true; data: { user: ApiUser } }>(
-    `/api/users/${encodeURIComponent(userId)}/status?role=${encodeURIComponent(role)}`,
+    `/api/users/${encodeURIComponent(userId)}/statuses?role=${encodeURIComponent(role)}`,
     {
       method: 'PUT',
       body: JSON.stringify({ accountStatus }),
@@ -295,7 +294,7 @@ export async function fetchMyAuditLogs(page = 1, limit = 20, category = 'all') {
   const response = await request<{
     success: true;
     data: AuditLogsResponse;
-  }>(`/api/audit-logs/mine?page=${page}&limit=${limit}${categoryParam}`);
+  }>(`/api/audit-logs/personal?page=${page}&limit=${limit}${categoryParam}`);
   return response.data;
 }
 
@@ -479,7 +478,7 @@ export interface StudentSuggestion {
 export async function fetchStudentSuggestions(query: string) {
   const params = new URLSearchParams({ q: query });
   const response = await request<{ success: true; data: { students: StudentSuggestion[] } }>(
-    `/api/students/search?${params.toString()}`
+    `/api/students/student-results?${params.toString()}`
   );
   return response.data.students;
 }
@@ -724,7 +723,7 @@ export async function fetchDepartmentEnrollmentDashboard() {
 
 export async function fetchFacultyStudentWorkspace(institutionId: string) {
   const response = await request<{ success: true; data: FacultyStudentWorkspace }>(
-    `/api/faculty-evaluations/student/${encodeURIComponent(institutionId)}`
+    `/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}`
   );
   return response.data;
 }
@@ -735,7 +734,7 @@ export async function approveStudentEnrollment(institutionId: string, lockToken?
     headers['x-lock-token'] = lockToken;
   }
   const response = await request<{ success: true; data: { enrollmentStatus: string } }>(
-    `/api/faculty-evaluations/student/${encodeURIComponent(institutionId)}/enrollment-approval`,
+    `/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/enrollment-approvals`,
     {
       method: 'POST',
       headers,
@@ -755,7 +754,7 @@ export async function saveFacultyCourseEvaluation(
     headers['x-lock-token'] = options.lockToken;
   }
   const response = await request<{ success: true; data: { courseEvaluation: CourseEvaluationProgress } }>(
-    `/api/faculty-evaluations/student/${encodeURIComponent(institutionId)}/progress`,
+    `/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/progress`,
     {
       method: 'PUT',
       headers,
@@ -935,7 +934,7 @@ export async function recordReportExportAudit(payload: ExportAuditPayload) {
     success: true;
     notification: SystemExportNotification;
     data: { auditLog: ApiAuditLog };
-  }>('/api/students/reports/audit-export', {
+  }>('/api/students/report-exports', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -949,7 +948,7 @@ export async function recordReportModifyAudit(payload: {
   return request<{
     success: true;
     data: { auditLog: ApiAuditLog };
-  }>('/api/students/reports/audit-modify', {
+  }>('/api/students/report-modifications', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -1098,7 +1097,7 @@ export async function saveStudentEvaluation(
   if (payload.lockToken) {
     headers['x-lock-token'] = payload.lockToken;
   }
-  return request(`/api/students/${encodeURIComponent(institutionId)}/evaluation`, {
+  return request(`/api/students/${encodeURIComponent(institutionId)}/evaluations`, {
     method: 'PUT',
     headers,
     body: JSON.stringify(payload),
@@ -1113,7 +1112,7 @@ export async function updateStudentStatus(
   if (payload.lockToken) {
     headers['x-lock-token'] = payload.lockToken;
   }
-  return request(`/api/students/${encodeURIComponent(institutionId)}/status`, {
+  return request(`/api/students/${encodeURIComponent(institutionId)}/statuses`, {
     method: 'PUT',
     headers,
     body: JSON.stringify(payload),
@@ -1192,7 +1191,7 @@ export async function verifyIntegrationCredential(payload: {
   useActive?: boolean;
 }): Promise<CredentialVerificationResult> {
   const response = await request<{ success: true; data: CredentialVerificationResult }>(
-    '/api/settings/credentials/verify',
+    '/api/settings/credential-verifications',
     {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -1208,7 +1207,7 @@ export interface SendMfaResponse {
 
 export async function sendCredentialMfa(integration: IntegrationName): Promise<SendMfaResponse> {
   const response = await request<{ success: true; message: string; data: SendMfaResponse }>(
-    '/api/settings/credentials/send-mfa',
+    '/api/settings/credential-mfa-requests',
     {
       method: 'POST',
       body: JSON.stringify({ integration }),
@@ -1241,7 +1240,7 @@ export interface GeneratePasswordResult {
 
 export async function generateApiPassword(length = 12): Promise<GeneratePasswordResult> {
   const response = await request<{ success: true; data: GeneratePasswordResult }>(
-    `/api/settings/generate-password?length=${encodeURIComponent(length)}`,
+    `/api/settings/passwords?length=${encodeURIComponent(length)}`,
     { method: 'POST' }
   );
   return response.data;
@@ -1316,7 +1315,7 @@ export async function bulkImportStudents(students: BulkImportStudentPayload[]): 
     success: true;
     message: string;
     data: BulkImportResults;
-  }>('/api/students/bulk-import', {
+  }>('/api/students/student-imports', {
     method: 'POST',
     body: JSON.stringify({ students }),
   });
@@ -1438,7 +1437,7 @@ export async function acquireRecordLock(
   durationSeconds = 120,
   reason = 'Evaluation in progress'
 ): Promise<AcquireLockResponse> {
-  return request<AcquireLockResponse>('/api/locks/acquire', {
+  return request<AcquireLockResponse>('/api/locks/acquisitions', {
     method: 'POST',
     body: JSON.stringify({ resourceType, resourceId, lockMode, durationSeconds, reason })
   });
@@ -1449,7 +1448,7 @@ export async function releaseRecordLock(
   resourceId: string,
   lockToken?: string
 ): Promise<{ success: boolean; message: string }> {
-  return request<{ success: boolean; message: string }>('/api/locks/release', {
+  return request<{ success: boolean; message: string }>('/api/locks/releases', {
     method: 'POST',
     body: JSON.stringify({ resourceType, resourceId, lockToken })
   });
@@ -1461,7 +1460,7 @@ export async function renewRecordLock(
   lockToken: string,
   durationSeconds = 120
 ): Promise<{ success: boolean; expiresAt?: string; remainingSeconds?: number }> {
-  return request('/api/locks/renew', {
+  return request('/api/locks/renewals', {
     method: 'POST',
     body: JSON.stringify({ resourceType, resourceId, lockToken, durationSeconds })
   });

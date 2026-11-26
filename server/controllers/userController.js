@@ -6,7 +6,6 @@ const authenticateToken = require('../middleware/authMiddleware');
 const authorizeRoles = require('../middleware/roleMiddleware');
 const { authorizePermission } = require('../middleware/permissionMiddleware');
 const {
-  ACCOUNT_MODELS,
   findAccountByIdAcrossRoles,
   findAccountByIdentifier,
   getAccountModel
@@ -19,7 +18,11 @@ const {
 
 const router = express.Router();
 const MAX_LIMIT = 100;
-const validRoles = ['student', 'faculty', 'admin'];
+const validRoles = ['student', 'faculty', 'admin', 'superadmin'];
+const manageableRolesByOperator = {
+  admin: ['student', 'faculty'],
+  superadmin: ['admin', 'superadmin']
+};
 const validAccountStatuses = ['active', 'inactive', 'suspended'];
 const roleEmailDomains = {
   student: 'student.buksu.edu.ph',
@@ -59,14 +62,18 @@ const toSafeUser = (user) => ({
 
 const getAuditActorModel = (role) => ({
   admin: 'AdminUser',
+  superadmin: 'SuperAdminUser',
   faculty: 'FacultyUser',
   student: 'Student'
 }[role]);
 
+const canManageRole = (operatorRole, targetRole) =>
+  manageableRolesByOperator[operatorRole]?.includes(targetRole) || false;
+
 router.get(
   '/',
   authenticateToken,
-  authorizeRoles('admin'),
+  authorizeRoles('admin', 'superadmin'),
   authorizePermission('manage_users'),
   async (req, res) => {
     try {
@@ -99,8 +106,11 @@ router.get(
         if (!validRoles.includes(role)) {
           return res.status(400).json({
             success: false,
-            message: 'role must be one of student, faculty, or admin'
+            message: 'role must be one of student, faculty, admin, or superadmin'
           });
+        }
+        if (!canManageRole(req.user.role, role)) {
+          return res.status(403).json({ success: false, message: 'You cannot manage accounts for this role' });
         }
         filter.role = role;
       }
@@ -128,9 +138,8 @@ router.get(
         };
       }
 
-      const entries = role
-        ? [[role, getAccountModel(role)]]
-        : Object.entries(ACCOUNT_MODELS);
+      const visibleRoles = role ? [role] : manageableRolesByOperator[req.user.role];
+      const entries = visibleRoles.map((accountRole) => [accountRole, getAccountModel(accountRole)]);
       const [counts, accountsByRole] = await Promise.all([
         Promise.all(entries.map(([, AccountModel]) => AccountModel.countDocuments(filter))),
         Promise.all(entries.map(async ([accountRole, AccountModel]) => ({
@@ -176,7 +185,7 @@ router.get(
 router.post(
   '/',
   authenticateToken,
-  authorizeRoles('admin'),
+  authorizeRoles('admin', 'superadmin'),
   authorizePermission('manage_users'),
   async (req, res) => {
     let createdUser = null;
@@ -203,18 +212,22 @@ router.post(
         }
       }
 
-      if (typeof password !== 'string' || password.length < 8) {
+      const minimumPasswordLength = role === 'superadmin' ? 12 : 8;
+      if (typeof password !== 'string' || password.length < minimumPasswordLength) {
         return res.status(400).json({
           success: false,
-          message: 'Password must be at least 8 characters'
+          message: `Password must be at least ${minimumPasswordLength} characters`
         });
       }
 
       if (!validRoles.includes(role)) {
         return res.status(400).json({
           success: false,
-          message: 'role must be one of student, faculty, or admin'
+          message: 'role must be one of student, faculty, admin, or superadmin'
         });
+      }
+      if (!canManageRole(req.user.role, role)) {
+        return res.status(403).json({ success: false, message: 'You cannot create accounts for this role' });
       }
 
       if (!validAccountStatuses.includes(accountStatus)) {
@@ -345,7 +358,7 @@ router.post(
 router.put(
   '/:userId',
   authenticateToken,
-  authorizeRoles('admin'),
+  authorizeRoles('admin', 'superadmin'),
   authorizePermission('manage_users'),
   async (req, res) => {
     try {
@@ -377,7 +390,7 @@ router.put(
         }
       }
       if (role !== undefined && !validRoles.includes(role)) {
-        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, or admin' });
+        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, admin, or superadmin' });
       }
       for (const [field, value] of Object.entries({ firstName, lastName, email, studentNumber, employeeId, department })) {
         if (value !== undefined && typeof value !== 'string') {
@@ -393,7 +406,10 @@ router.put(
       }
       const targetRole = req.query.role;
       if (targetRole !== undefined && !validRoles.includes(targetRole)) {
-        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, or admin' });
+        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, admin, or superadmin' });
+      }
+      if (targetRole && !canManageRole(req.user.role, targetRole)) {
+        return res.status(403).json({ success: false, message: 'You cannot manage accounts for this role' });
       }
       const lookup = targetRole
         ? { account: await getAccountModel(targetRole).findById(userId), role: targetRole, ambiguous: false }
@@ -404,6 +420,12 @@ router.put(
       const existingUser = lookup.account;
       if (!existingUser) {
         return res.status(404).json({ success: false, message: 'User not found' });
+      }
+      if (!canManageRole(req.user.role, lookup.role)) {
+        return res.status(404).json({ success: false, message: 'User not found' });
+      }
+      if (password !== undefined && lookup.role === 'superadmin' && password.length < 12) {
+        return res.status(400).json({ success: false, message: 'Superadmin passwords must be at least 12 characters' });
       }
 
       const currentStudentNumber = existingUser.institutionId || existingUser.studentNumber;
@@ -551,9 +573,9 @@ router.put(
 );
 
 router.put(
-  '/:userId/status',
+  '/:userId/statuses',
   authenticateToken,
-  authorizeRoles('admin'),
+  authorizeRoles('admin', 'superadmin'),
   authorizePermission('manage_users'),
   async (req, res) => {
     try {
@@ -588,7 +610,10 @@ router.put(
 
       const targetRole = req.query.role;
       if (targetRole !== undefined && !validRoles.includes(targetRole)) {
-        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, or admin' });
+        return res.status(400).json({ success: false, message: 'role must be one of student, faculty, admin, or superadmin' });
+      }
+      if (targetRole && !canManageRole(req.user.role, targetRole)) {
+        return res.status(403).json({ success: false, message: 'You cannot manage accounts for this role' });
       }
       const lookup = targetRole
         ? { account: await getAccountModel(targetRole).findById(userId), role: targetRole, ambiguous: false }
@@ -602,6 +627,9 @@ router.put(
           success: false,
           message: 'User not found'
         });
+      }
+      if (!canManageRole(req.user.role, lookup.role)) {
+        return res.status(404).json({ success: false, message: 'User not found' });
       }
       if (user.role !== lookup.role) {
         return res.status(409).json({ success: false, message: 'Account role does not match its role-specific collection' });

@@ -11,11 +11,11 @@ const {
 const router = express.Router();
 
 /**
- * POST /api/locks/acquire
+ * POST /api/locks/acquisitions
  * Acquires a shared (S) or exclusive (X) lock on a resource (Strict 2PL Growing Phase).
  */
 router.post(
-  '/acquire',
+  '/acquisitions',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   async (req, res) => {
@@ -57,11 +57,11 @@ router.post(
 );
 
 /**
- * POST /api/locks/release
+ * POST /api/locks/releases
  * Releases a record lock (Strict 2PL Shrinking Phase).
  */
 router.post(
-  '/release',
+  '/releases',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   async (req, res) => {
@@ -115,11 +115,11 @@ router.get(
 );
 
 /**
- * POST /api/locks/renew
+ * POST /api/locks/renewals
  * Heartbeat extension for an active lock lease.
  */
 router.post(
-  '/renew',
+  '/renewals',
   authenticateToken,
   authorizeRoles('faculty', 'admin'),
   async (req, res) => {

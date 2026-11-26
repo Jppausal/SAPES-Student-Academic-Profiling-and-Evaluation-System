@@ -155,13 +155,15 @@ test('A112: Administrator manages access permissions and prevents self-lockout',
   });
 
   // 1. Fetch available permissions
-  const getPerms = await request('/api/permissions', { method: 'GET' }, 'admin');
+  const adminPerms = await request('/api/permissions', { method: 'GET' }, 'admin');
+  assert.equal(adminPerms.status, 403);
+  const getPerms = await request('/api/permissions', { method: 'GET' }, 'superadmin');
   assert.equal(getPerms.status, 200);
   const permsBody = await getPerms.json();
   assert.ok(permsBody.data.availablePermissions.includes('manage_users'));
   assert.ok(permsBody.data.availablePermissions.includes('view_audit_logs'));
 
-  // 2. Administrator updates faculty role permissions
+  // 2. Superadmin updates faculty role permissions
   const updateFaculty = await request(
     '/api/permissions/faculty',
     {
@@ -171,7 +173,7 @@ test('A112: Administrator manages access permissions and prevents self-lockout',
         permissions: ['view_student_records', 'submit_evaluations', 'view_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(updateFaculty.status, 200);
   assert.equal(savedAuditLog?.action, 'ROLE_PERMISSIONS_UPDATED');
@@ -187,11 +189,11 @@ test('A112: Administrator manages access permissions and prevents self-lockout',
         permissions: ['view_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(invalidAdminUpdate.status, 400);
 
-  // 4. Non-admin cannot manage permissions
+  // 4. Operational admins cannot manage system permissions
   const deniedUpdate = await request(
     '/api/permissions/faculty',
     {
@@ -199,7 +201,7 @@ test('A112: Administrator manages access permissions and prevents self-lockout',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ permissions: [] })
     },
-    'student'
+    'admin'
   );
   assert.equal(deniedUpdate.status, 403);
 });
@@ -255,8 +257,10 @@ test('A113: Administrator monitors system activities with pagination, category f
     return query(mockLogs);
   });
 
-  // 1. Administrator views paginated audit logs
-  const logsRes = await request('/api/audit-logs?page=1&limit=20', { method: 'GET' }, 'admin');
+  // 1. Superadmin views paginated audit logs
+  const deniedAdminLogs = await request('/api/audit-logs?page=1&limit=20', { method: 'GET' }, 'admin');
+  assert.equal(deniedAdminLogs.status, 403);
+  const logsRes = await request('/api/audit-logs?page=1&limit=20', { method: 'GET' }, 'superadmin');
   assert.equal(logsRes.status, 200);
   const logsBody = await logsRes.json();
   assert.equal(logsBody.success, true);
@@ -265,8 +269,8 @@ test('A113: Administrator monitors system activities with pagination, category f
   assert.equal(logsBody.data.pagination.limit, 20);
   assert.equal(logsBody.data.pagination.total, 2);
 
-  // 2. Administrator filters by category (FACULTY_EVALUATION)
-  const categoryRes = await request('/api/audit-logs?category=FACULTY_EVALUATION', { method: 'GET' }, 'admin');
+  // 2. Superadmin filters by category (FACULTY_EVALUATION)
+  const categoryRes = await request('/api/audit-logs?category=FACULTY_EVALUATION', { method: 'GET' }, 'superadmin');
   assert.equal(categoryRes.status, 200);
   const categoryBody = await categoryRes.json();
   assert.equal(categoryBody.data.auditLogs.length, 1);

@@ -1,4 +1,4 @@
-export type UserRole = 'student' | 'faculty' | 'admin';
+export type UserRole = 'student' | 'faculty' | 'admin' | 'superadmin';
 export type FacultyPage = 'dashboard' | 'student-search' | 'student-records' | 'evaluations' | 'activity';
 
 export type EvaluationTarget = { institutionId: string; program: string };

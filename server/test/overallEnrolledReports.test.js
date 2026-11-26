@@ -368,8 +368,8 @@ test('A119: Active administrator with export_reports permission can invoke expor
   t.mock.method(AcademicRecord, 'find', () => query(mockRecords));
   t.mock.method(FacultyEvaluation, 'find', () => query([mockEvaluation]));
 
-  // 1. Dedicated export route /api/students/reports/export
-  const exportRes = await request('/api/students/reports/export', { method: 'GET' }, 'admin');
+  // 1. Dedicated export route   /api/students/report-exports
+  const exportRes = await request('/api/students/report-exports', { method: 'GET' }, 'admin');
   assert.equal(exportRes.status, 200);
   const exportBody = await exportRes.json();
   assert.equal(exportBody.success, true);
@@ -394,7 +394,7 @@ test('A119: Administrator without export_reports permission is forbidden (403)',
   );
 
   // Dedicated export route should return 403
-  const exportRes = await request('/api/students/reports/export', { method: 'GET' }, 'admin');
+  const exportRes = await request('/api/students/report-exports', { method: 'GET' }, 'admin');
   assert.equal(exportRes.status, 403);
   const exportBody = await exportRes.json();
   assert.equal(exportBody.success, false);
@@ -416,11 +416,15 @@ test('A119: Non-administrative roles (faculty, student) cannot invoke export end
   setupCommonMocks(t);
 
   // Faculty invoking dedicated export route -> 403
-  const facExportRes = await request('/api/students/reports/export', { method: 'GET' }, 'faculty');
+  const facExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'faculty');
   assert.equal(facExportRes.status, 403);
 
+  // Superadmin invoking an operational export route -> 403
+  const superadminExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'superadmin');
+  assert.equal(superadminExportRes.status, 403);
+
   // Student invoking dedicated export route -> 403
-  const stuExportRes = await request('/api/students/reports/export', { method: 'GET' }, 'student');
+  const stuExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'student');
   assert.equal(stuExportRes.status, 403);
 
   // Faculty invoking summary export -> 403
@@ -444,7 +448,7 @@ test('A119: unauthenticated callers cannot export reports', async (t) => {
   const { request } = await setupServer(t);
   setupCommonMocks(t);
 
-  const unauthRes = await request('/api/students/reports/export', { method: 'GET' }, null);
+  const unauthRes = await request('/api/students/report-exports', { method: 'GET' }, null);
   assert.equal(unauthRes.status, 401);
 });
 
@@ -462,7 +466,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['view_student_records', 'submit_evaluations', 'export_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(facultyGrant.status, 400);
   const facBody = await facultyGrant.json();
@@ -479,7 +483,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['view_own_profile', 'export_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(studentGrant.status, 400);
   const stuBody = await studentGrant.json();
@@ -496,7 +500,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['manage_users', 'view_reports', 'export_reports', 'view_audit_logs']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(adminGrant.status, 200);
   const adminBody = await adminGrant.json();
@@ -510,7 +514,7 @@ test('A120: Administrator triggers automated audit logging whenever major report
 
   // 1. Trigger automated audit log on report export
   const exportAuditRes = await request(
-    '/api/students/reports/audit-export',
+    '/api/students/report-exports',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -537,7 +541,7 @@ test('A120: Administrator triggers automated audit logging whenever major report
 
   // 2. Trigger automated audit log on report modification
   const modifyAuditRes = await request(
-    '/api/students/reports/audit-modify',
+    '/api/students/report-modifications',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -566,7 +570,7 @@ test('A121: Administrator exports reports for overall enrolled students into sta
 
   // 1. Export in CSV format
   const csvRes = await request(
-    '/api/students/reports/export?format=csv',
+    '/api/students/report-exports?format=csv',
     { method: 'GET' },
     'admin'
   );
@@ -580,7 +584,7 @@ test('A121: Administrator exports reports for overall enrolled students into sta
 
   // 2. Export in Excel format
   const excelRes = await request(
-    '/api/students/reports/export?format=excel',
+    '/api/students/report-exports?format=excel',
     { method: 'GET' },
     'admin'
   );
@@ -601,7 +605,7 @@ test('A122: Administrator receives system notifications upon successful generati
 
   // 1. Verify notification payload in /reports/export
   const exportRes = await request(
-    '/api/students/reports/export?format=pdf',
+    '/api/students/report-exports?format=pdf',
     { method: 'GET' },
     'admin'
   );
@@ -617,7 +621,7 @@ test('A122: Administrator receives system notifications upon successful generati
 
   // 2. Verify notification payload in /reports/audit-export
   const auditRes = await request(
-    '/api/students/reports/audit-export',
+    '/api/students/report-exports',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -639,7 +643,7 @@ test('A122: Administrator receives system notifications upon successful generati
 
   // 3. Verify notification payload on failed export
   const failAuditRes = await request(
-    '/api/students/reports/audit-export',
+    '/api/students/report-exports',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

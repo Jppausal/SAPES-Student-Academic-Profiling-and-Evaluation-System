@@ -19,6 +19,8 @@ function resolveAccountModel(role) {
   switch (role) {
     case 'admin':
       return 'AdminUser';
+    case 'superadmin':
+      return 'SuperAdminUser';
     case 'faculty':
       return 'FacultyUser';
     case 'student':
