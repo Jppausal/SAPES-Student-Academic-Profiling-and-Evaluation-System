@@ -1,5 +1,20 @@
 # Database Seeding Scripts
 
+## Create the Initial Superadmin
+
+Superadmin accounts are provisioned separately and cannot be created by an Admin. Set
+`SUPERADMIN_USERNAME`, `SUPERADMIN_EMAIL`, `SUPERADMIN_FIRST_NAME`,
+`SUPERADMIN_LAST_NAME`, and `SUPERADMIN_PASSWORD` in the deployment environment,
+then run:
+
+```bash
+cd server
+npm run seed:superadmin
+```
+
+The password must be at least 12 characters. The script hashes it before storing
+the account and refuses to reuse an existing username or institutional email.
+
 ## Seed Accounts
 
 This script creates test accounts for students and faculty with 10-digit ID numbers.

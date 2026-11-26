@@ -5,12 +5,13 @@ const jwt = require('jsonwebtoken');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const AuditLog = require('../models/AuditLog');
 const SessionToken = require('../models/SessionToken');
 const RolePermission = require('../models/RolePermission');
 const userRoutes = require('../routes/userRoutes');
 
-const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student };
+const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student, superadmin: SuperAdminUser };
 const query = value => {
   const result = Promise.resolve(value);
   result.select = () => result;
@@ -28,14 +29,21 @@ async function fixture(t, actorRole = 'admin') {
 
   const actors = {
     admin: { _id: '507f1f77bcf86cd799439010', username: 'authorized.admin', role: 'admin', accountStatus: 'active' },
+    superadmin: { _id: '507f1f77bcf86cd799439030', username: 'authorized.superadmin', role: 'superadmin', accountStatus: 'active' },
     faculty: { _id: '507f1f77bcf86cd799439020', username: 'authorized.faculty', role: 'faculty', accountStatus: 'active' }
   };
-  const created = { admin: [], faculty: [], student: [] };
+  const created = { admin: [], faculty: [], student: [], superadmin: [] };
   for (const [role, Model] of Object.entries(accountModels)) {
     t.mock.method(Model, 'findById', id => query(
       role === actorRole && actors[actorRole]?._id === String(id) ? actors[actorRole] : null
     ));
     t.mock.method(Model, 'findOne', () => query(null));
+    t.mock.method(Model, 'countDocuments', async filter => created[role].filter(account =>
+      Object.entries(filter || {}).every(([field, value]) => account[field] === value)
+    ).length);
+    t.mock.method(Model, 'find', filter => query(created[role].filter(account =>
+      Object.entries(filter || {}).every(([field, value]) => account[field] === value)
+    )));
     t.mock.method(Model, 'create', async data => {
       const account = {
         _id: `created-${role}-${created[role].length + 1}`,
@@ -73,11 +81,14 @@ async function fixture(t, actorRole = 'admin') {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
-  return { created, auditLogs, endpoint, createAccount };
+  const listAccounts = queryString => fetch(`${endpoint}${queryString || '?limit=100'}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return { created, auditLogs, endpoint, createAccount, listAccounts };
 }
 
-test('admins create accounts in their role-specific collections', async t => {
-  const { created, auditLogs, createAccount } = await fixture(t);
+test('admins create and list operational accounts but cannot see administrator accounts', async t => {
+  const { created, auditLogs, createAccount, listAccounts } = await fixture(t);
 
   const studentResponse = await createAccount({
     password: 'temporary-password',
@@ -117,13 +128,92 @@ test('admins create accounts in their role-specific collections', async t => {
     lastName: 'Administrator',
     email: 'registrar.test@buksu.edu.ph'
   });
-  assert.equal(adminResponse.status, 201);
+  assert.equal(adminResponse.status, 403);
   assert.deepEqual(
     Object.fromEntries(Object.entries(created).map(([role, accounts]) => [role, accounts.length])),
-    { admin: 1, faculty: 1, student: 1 }
+    { admin: 0, faculty: 1, student: 1, superadmin: 0 }
   );
-  assert.equal(auditLogs.length, 3);
+  assert.equal(auditLogs.length, 2);
   assert.ok(auditLogs.every(event => event.action === 'USER_CREATED'));
+  const listResponse = await listAccounts();
+  assert.equal(listResponse.status, 200);
+  const listedUsers = (await listResponse.json()).data.users;
+  assert.deepEqual(listedUsers.map(user => user.role).sort(), ['faculty', 'student']);
+  assert.equal((await listAccounts('?role=admin&limit=100')).status, 403);
+  assert.equal((await listAccounts('?role=superadmin&limit=100')).status, 403);
+});
+
+test('Superadmins create and list administrator and superadmin accounts separately', async t => {
+  const { created, auditLogs, createAccount, listAccounts } = await fixture(t, 'superadmin');
+  const adminResponse = await createAccount({
+    username: 'registrar.test',
+    password: 'temporary-password',
+    role: 'admin',
+    firstName: 'Registrar',
+    lastName: 'Administrator',
+    email: 'registrar.test@buksu.edu.ph'
+  });
+  assert.equal(adminResponse.status, 201);
+  assert.equal(created.admin.length, 1);
+  assert.equal(created.admin[0].role, 'admin');
+
+  const superadminResponse = await createAccount({
+    username: 'second.superadmin',
+    password: 'temporary-password-12',
+    role: 'superadmin',
+    firstName: 'Second',
+    lastName: 'Superadmin',
+    email: 'second@superadmin.buksu.edu.ph'
+  });
+  assert.equal(superadminResponse.status, 201);
+  assert.equal(created.superadmin.length, 1);
+  assert.equal(created.superadmin[0].role, 'superadmin');
+  assert.equal(auditLogs[1].userModel, 'SuperAdminUser');
+
+  const listResponse = await listAccounts();
+  assert.equal(listResponse.status, 200);
+  assert.deepEqual(
+    (await listResponse.json()).data.users.map(user => user.role).sort(),
+    ['admin', 'superadmin']
+  );
+  const superadminListResponse = await listAccounts('?role=superadmin&limit=100');
+  assert.equal(superadminListResponse.status, 200);
+  assert.deepEqual((await superadminListResponse.json()).data.users.map(user => user.role), ['superadmin']);
+  const adminListResponse = await listAccounts('?role=admin&limit=100');
+  assert.equal(adminListResponse.status, 200);
+  assert.deepEqual((await adminListResponse.json()).data.users.map(user => user.role), ['admin']);
+  const shortPasswordResponse = await createAccount({
+    username: 'short-password.superadmin',
+    password: 'shortpass',
+    role: 'superadmin',
+    firstName: 'Short',
+    lastName: 'Password',
+    email: 'short.password@superadmin.buksu.edu.ph'
+  });
+  assert.equal(shortPasswordResponse.status, 400);
+
+  const studentResponse = await createAccount({
+    password: 'temporary-password',
+    role: 'student',
+    firstName: 'Test',
+    lastName: 'Student',
+    email: '2401105814@student.buksu.edu.ph'
+  });
+  assert.equal(studentResponse.status, 403);
+  assert.equal(created.student.length, 0);
+  assert.equal(auditLogs.length, 2);
+});
+
+test('audit logs accept SuperAdminUser as an actor model', async () => {
+  const auditLog = new AuditLog({
+    userId: '507f1f77bcf86cd799439030',
+    userRole: 'superadmin',
+    userModel: 'SuperAdminUser',
+    action: 'USER_CREATED',
+    targetType: 'user'
+  });
+
+  await auditLog.validate();
 });
 
 test('account creation rejects anonymous callers, mismatched student IDs, and faculty callers', async t => {

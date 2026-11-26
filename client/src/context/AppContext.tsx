@@ -190,12 +190,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     createdAt: existing?.createdAt || new Date().toISOString(),
   });
 
-  const loadAdminData = async () => {
-    const [apiUsers, auditLogsResult] = await Promise.all([fetchUsers(), fetchAuditLogs()]);
-    const apiLogs = auditLogsResult.auditLogs;
+  const loadAdminData = async (includeAuditLogs = false, sessionUser?: UserAccount) => {
+    const [apiUsers, auditLogsResult] = await Promise.all([
+      fetchUsers(),
+      includeAuditLogs ? fetchAuditLogs() : Promise.resolve(null),
+    ]);
     setUsers((currentUsers) => {
       const localById = new Map(currentUsers.map((item) => [item.id, item]));
-      return apiUsers.map((item) => {
+      const loadedUsers = apiUsers.map((item) => {
         const local = localById.get(item.id);
         return {
           ...local,
@@ -217,7 +219,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: item.createdAt || local?.createdAt || new Date().toISOString(),
         };
       });
+      const signedInUser = sessionUser || currentUsers.find((item) => item.id === currentUserId);
+      return signedInUser && !loadedUsers.some((item) => item.id === signedInUser.id)
+        ? [...loadedUsers, signedInUser]
+        : loadedUsers;
     });
+    if (!auditLogsResult) {
+      setAuditLogs([]);
+      return;
+    }
+
+    const apiLogs = auditLogsResult.auditLogs;
     const mapActionToCategory = (action: string): SystemAuditLog['category'] => {
       switch (action) {
         case 'COURSE_EVALUATION_UPDATED':
@@ -269,15 +281,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const response = await fetchCurrentSession();
         if (!active) return;
-        setUsers((currentUsers) => {
-          const existing = currentUsers.find((user) => user.id === response.user.id);
-          const restoredUser = sessionUserToAccount(response.user, existing);
-          return existing
-            ? currentUsers.map((user) => user.id === restoredUser.id ? restoredUser : user)
-            : [...currentUsers, restoredUser];
-        });
+        const existing = users.find((user) => user.id === response.user.id);
+        const restoredUser = sessionUserToAccount(response.user, existing);
+        setUsers((currentUsers) => existing
+          ? currentUsers.map((user) => user.id === restoredUser.id ? restoredUser : user)
+          : [...currentUsers, restoredUser]);
         setCurrentUserId(response.user.id);
-        if (response.user.role === 'admin') await loadAdminData();
+        if (response.user.role === 'admin' || response.user.role === 'superadmin') {
+          await loadAdminData(response.user.role === 'superadmin', restoredUser);
+        }
       } catch {
         if (!active) return;
         localStorage.removeItem('sapes_jwt');
@@ -343,8 +355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUserId(user.id);
     setSessionReady(true);
 
-    if (response.user.role === 'admin') {
-      await loadAdminData();
+    if (response.user.role === 'admin' || response.user.role === 'superadmin') {
+      await loadAdminData(response.user.role === 'superadmin', user);
     }
     return { success: true };
   };
@@ -658,7 +670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const apiUsers = await fetchUsers();
     setUsers((prev) => {
       const localById = new Map(prev.map((item) => [item.id, item]));
-      return apiUsers.map((item) => {
+      const refreshedUsers = apiUsers.map((item) => {
         const local = localById.get(item.id);
         return {
           ...local,
@@ -680,6 +692,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: item.createdAt || local?.createdAt || new Date().toISOString(),
         };
       });
+      const signedInUser = prev.find((item) => item.id === currentUserId);
+      return signedInUser && !refreshedUsers.some((item) => item.id === signedInUser.id)
+        ? [...refreshedUsers, signedInUser]
+        : refreshedUsers;
     });
   };
 

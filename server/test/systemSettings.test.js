@@ -7,7 +7,12 @@ const Settings = require('../models/SystemSettings');
 const Session = require('../models/SessionToken');
 const Permissions = require('../models/RolePermission');
 const Audit = require('../models/AuditLog');
-const models = { admin: require('../models/AdminUser'), faculty: require('../models/FacultyUser'), student: require('../models/Student') };
+const models = {
+  admin: require('../models/AdminUser'),
+  faculty: require('../models/FacultyUser'),
+  student: require('../models/Student'),
+  superadmin: require('../models/SuperAdminUser')
+};
 const query = value => ({ ...value, select() { return this; }, lean: async () => value, then(r) { return Promise.resolve(value).then(r); } });
 async function fixture(t) {
   const env = { ...process.env };
@@ -78,27 +83,29 @@ async function fixture(t) {
   const app = express(); app.use(express.json()); app.use('/settings', require('../routes/settingsRoutes')); app.use('/auth', require('../routes/authRoutes'));
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => { if (server.closeAllConnections) server.closeAllConnections(); server.close(resolve); }));
-  const request = (path, role, body, methodOverride) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: methodOverride || (body ? (path.startsWith('/auth') || path.includes('/send-mfa') ? 'POST' : 'PUT') : 'GET'), headers: { 'Content-Type': 'application/json', ...(role ? { Authorization: `Bearer ${jwt.sign({ tokenType: 'access', userId: '507f1f77bcf86cd799439011', role, jti: 'test' }, process.env.JWT_SECRET)}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const request = (path, role, body, methodOverride) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: methodOverride || (body ? (path.startsWith('/auth') || path.includes('/credential-mfa-requests') || path.includes('/credential-verifications') ? 'POST' : 'PUT') : 'GET'), headers: { 'Content-Type': 'application/json', ...(role ? { Authorization: `Bearer ${jwt.sign({ tokenType: 'access', userId: '507f1f77bcf86cd799439011', role, jti: 'test' }, process.env.JWT_SECRET)}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { state, request, audit, mfaTokens, deny: () => { permissions = []; } };
 }
-test('admin settings read/update returns safe flags and audits old/new values', async t => {
+test('superadmin settings read/update returns safe flags and audits old/new values', async t => {
   const { request, audit } = await fixture(t);
-  assert.equal((await request('/settings', 'admin')).status, 200);
-  const response = await request('/settings', 'admin', { integrations: { googleAuth: { enabled: false } } });
+  assert.equal((await request('/settings', 'admin')).status, 403);
+  assert.equal((await request('/settings', 'superadmin')).status, 200);
+  const response = await request('/settings', 'superadmin', { integrations: { googleAuth: { enabled: false } } });
   assert.equal(response.status, 200);
   const body = await response.json(); assert.equal(body.data.integrations.googleAuth.enabled, false);
   assert.ok(!JSON.stringify(body).includes('secret-canary'));
   assert.deepEqual(audit.mock.calls[0].arguments[0].details.changes, [{ setting: 'googleAuth', oldEnabled: true, newEnabled: false }]);
   assert.equal((await (await request('/settings/public')).json()).data.integrations.googleAuth.enabled, false);
 });
-test('settings enforce roles and granular permission and reject invalid/secret settings', async t => {
-  const { request, deny } = await fixture(t);
+test('settings enforce Superadmin access and reject invalid/secret settings', async t => {
+  const { request } = await fixture(t);
   const body = { integrations: { smtp: { enabled: false } } };
-  for (const role of ['student','faculty',null]) assert.equal((await request('/settings', role, body)).status, role ? 403 : 401);
-  for (const invalid of [{ smtpPassword: 'secret' }, { integrations: { smtp: { enabled: 'false' } } }, { integrations: { recaptcha: { enabled: true } } }]) assert.equal((await request('/settings','admin',invalid)).status,400);
+  for (const role of ['admin', 'student', 'faculty', null]) {
+    assert.equal((await request('/settings', role, body)).status, role ? 403 : 401);
+  }
+  for (const invalid of [{ smtpPassword: 'secret' }, { integrations: { smtp: { enabled: 'false' } } }, { integrations: { recaptcha: { enabled: true } } }]) assert.equal((await request('/settings','superadmin',invalid)).status,400);
   delete process.env.GOOGLE_CLIENT_ID;
-  assert.equal((await request('/settings','admin',{integrations:{googleAuth:{enabled:true}}})).status,400);
-  deny(); assert.equal((await request('/settings','admin',body)).status,403);
+  assert.equal((await request('/settings','superadmin',{integrations:{googleAuth:{enabled:true}}})).status,400);
 });
 test('Google OFF rejects direct requests while password login still works; ON restores verification', async t => {
   const { state, request } = await fixture(t); state.integrations.googleAuth.enabled = false;
@@ -143,7 +150,7 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   }));
 
   // Check initial admin settings returns masked keys
-  const initialRes = await request('/settings', 'admin');
+  const initialRes = await request('/settings', 'superadmin');
   assert.equal(initialRes.status, 200);
   const initialData = (await initialRes.json()).data;
   assert.equal(initialData.integrations.googleAuth.isCustomized, false);
@@ -151,9 +158,9 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   assert.equal(initialData.integrations.googleAuth.keyLabel, 'Google Client ID');
   assert.equal(initialData.integrations.googleAuth.canCustomize, true);
 
-  // Non-admins cannot send MFA code or customize credentials
-  for (const role of ['student', 'faculty', null]) {
-    const forbiddenMfa = await request('/settings/credentials/send-mfa', role, {
+  // Admins and non-admins cannot send MFA code or customize credentials
+  for (const role of ['admin', 'student', 'faculty', null]) {
+    const forbiddenMfa = await request('/settings/credential-mfa-requests', role, {
       integration: 'googleAuth'
     });
     assert.equal(forbiddenMfa.status, role ? 403 : 401);
@@ -166,8 +173,8 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
     assert.equal(forbiddenPut.status, role ? 403 : 401);
   }
 
-  // Admin requests MFA verification code
-  const sendMfaRes = await request('/settings/credentials/send-mfa', 'admin', {
+  // Superadmin requests MFA verification code
+  const sendMfaRes = await request('/settings/credential-mfa-requests', 'superadmin', {
     integration: 'googleAuth'
   });
   assert.equal(sendMfaRes.status, 200);
@@ -181,13 +188,13 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   const validMfaCode = codeMatch[0];
 
   // Cooldown rate-limit check: requesting another MFA code immediately returns 429
-  const cooldownRes = await request('/settings/credentials/send-mfa', 'admin', {
+  const cooldownRes = await request('/settings/credential-mfa-requests', 'superadmin', {
     integration: 'googleAuth'
   });
   assert.equal(cooldownRes.status, 429);
 
   // Missing MFA code in PUT /settings/credentials returns 400
-  const missingMfaRes = await request('/settings/credentials', 'admin', {
+  const missingMfaRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     customKey: '99999-myapp.apps.googleusercontent.com'
   });
@@ -195,7 +202,7 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   assert.match((await missingMfaRes.json()).message, /MFA verification code is required/);
 
   // Invalid MFA code in PUT /settings/credentials returns 400
-  const invalidMfaRes = await request('/settings/credentials', 'admin', {
+  const invalidMfaRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     customKey: '99999-myapp.apps.googleusercontent.com',
     mfaCode: '000000'
@@ -204,7 +211,7 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   assert.match((await invalidMfaRes.json()).message, /Invalid MFA verification code/);
 
   // Pre-flight validation (try-catch): invalid Google Client ID format rejected before saving
-  const invalidFormatRes = await request('/settings/credentials', 'admin', {
+  const invalidFormatRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     customKey: 'invalid-google-client-id-format',
     mfaCode: validMfaCode
@@ -212,8 +219,8 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   assert.equal(invalidFormatRes.status, 400);
   assert.match((await invalidFormatRes.json()).message, /Invalid Google Client ID format/);
 
-  // Admin customizes Google Client ID with valid key and valid MFA code
-  const updateRes = await request('/settings/credentials', 'admin', {
+  // Superadmin customizes Google Client ID with valid key and valid MFA code
+  const updateRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     customKey: '99999-custom-app.apps.googleusercontent.com',
     mfaCode: validMfaCode
@@ -233,7 +240,7 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   assert.equal(lastAudit.details.maskedKey.startsWith('99999'), true);
 
   // Single-use token check: attempting to use the same MFA code again fails
-  const reuseRes = await request('/settings/credentials', 'admin', {
+  const reuseRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     customKey: '99999-another.apps.googleusercontent.com',
     mfaCode: validMfaCode
@@ -244,13 +251,13 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
   // Reverting to default also requires MFA code
   // Request a new MFA code for revert (simulating expired cooldown)
   if (mfaTokens.length > 0) mfaTokens[0].createdAt = new Date(Date.now() - 35000);
-  const revertMfaRes = await request('/settings/credentials/send-mfa', 'admin', {
+  const revertMfaRes = await request('/settings/credential-mfa-requests', 'superadmin', {
     integration: 'googleAuth'
   });
   assert.equal(revertMfaRes.status, 200);
   const revertMfaCode = sentEmails[sentEmails.length - 1].text.match(/\b\d{6}\b/)[0];
 
-  const revertRes = await request('/settings/credentials', 'admin', {
+  const revertRes = await request('/settings/credentials', 'superadmin', {
     integration: 'googleAuth',
     reset: true,
     mfaCode: revertMfaCode
@@ -267,9 +274,9 @@ test('admin credential customization requires MFA code dispatch, pre-flight try-
 test('POST /settings/credentials/verify performs live validation with rich provider feedback', async t => {
   const { request } = await fixture(t);
 
-  // Non-admins cannot call verify
-  for (const role of ['student', 'faculty', null]) {
-    const res = await request('/settings/credentials/verify', role, {
+  // Admins and non-admins cannot call verify
+  for (const role of ['admin', 'student', 'faculty', null]) {
+    const res = await request('/settings/credential-verifications', role, {
       integration: 'googleAuth',
       customKey: '1234567890-test.apps.googleusercontent.com'
     }, 'POST');
@@ -277,7 +284,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   }
 
   // Format error test
-  const formatErrorRes = await request('/settings/credentials/verify', 'admin', {
+  const formatErrorRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'googleAuth',
     customKey: 'not-a-google-id'
   }, 'POST');
@@ -288,7 +295,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.equal(formatBody.data.status, 'format_error');
 
   // Valid Google Client ID format test
-  const validGoogleRes = await request('/settings/credentials/verify', 'admin', {
+  const validGoogleRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'googleAuth',
     customKey: '123456789012-abc123xyz.apps.googleusercontent.com'
   }, 'POST');
@@ -300,7 +307,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.match(validGoogleBody.data.message, /Google Client ID.*OAuth2/);
 
   // Altered/Invalid Google Client ID rejection test
-  const rejectedGoogleRes = await request('/settings/credentials/verify', 'admin', {
+  const rejectedGoogleRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'googleAuth',
     customKey: '123456789012-invalid-client-id.apps.googleusercontent.com'
   }, 'POST');
@@ -312,7 +319,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.match(rejectedGoogleBody.data.message, /rejected this Client ID/);
 
   // API Ninjas short format error test
-  const shortApiNinjasRes = await request('/settings/credentials/verify', 'admin', {
+  const shortApiNinjasRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'passwordGenerator',
     customKey: 'short'
   }, 'POST');
@@ -322,7 +329,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.equal(shortApiNinjasBody.data.status, 'format_error');
 
   // API Ninjas rejection test
-  const rejectedApiNinjasRes = await request('/settings/credentials/verify', 'admin', {
+  const rejectedApiNinjasRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'passwordGenerator',
     customKey: 'invalid-api-ninjas-key-12345'
   }, 'POST');
@@ -332,7 +339,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.equal(rejectedApiNinjasBody.data.status, 'rejected');
 
   // API Ninjas valid key test
-  const validApiNinjasRes = await request('/settings/credentials/verify', 'admin', {
+  const validApiNinjasRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'passwordGenerator',
     customKey: 'valid-api-ninjas-secret-key-12345'
   }, 'POST');
@@ -342,7 +349,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
   assert.equal(validApiNinjasBody.data.status, 'connected');
 
   // reCAPTCHA valid key test
-  const validRecaptchaRes = await request('/settings/credentials/verify', 'admin', {
+  const validRecaptchaRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'recaptcha',
     customKey: '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',
     customSecretKey: '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'
@@ -354,7 +361,7 @@ test('POST /settings/credentials/verify performs live validation with rich provi
 
   // Active key verification test (useActive: true)
   process.env.API_NINJAS_API_KEY = 'active-api-ninjas-valid-key-999';
-  const activeVerifyRes = await request('/settings/credentials/verify', 'admin', {
+  const activeVerifyRes = await request('/settings/credential-verifications', 'superadmin', {
     integration: 'passwordGenerator',
     useActive: true
   }, 'POST');

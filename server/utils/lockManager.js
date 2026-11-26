@@ -19,6 +19,8 @@ function isLockStorageActive() {
 
 function getAccountModelName(role) {
   switch (role) {
+    case 'superadmin':
+      return 'SuperAdminUser';
     case 'admin':
       return 'AdminUser';
     case 'faculty':

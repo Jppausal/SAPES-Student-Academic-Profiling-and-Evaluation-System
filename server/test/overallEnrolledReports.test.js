@@ -419,6 +419,10 @@ test('A119: Non-administrative roles (faculty, student) cannot invoke export end
   const facExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'faculty');
   assert.equal(facExportRes.status, 403);
 
+  // Superadmin invoking an operational export route -> 403
+  const superadminExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'superadmin');
+  assert.equal(superadminExportRes.status, 403);
+
   // Student invoking dedicated export route -> 403
   const stuExportRes = await request('/api/students/report-exports', { method: 'GET' }, 'student');
   assert.equal(stuExportRes.status, 403);
@@ -462,7 +466,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['view_student_records', 'submit_evaluations', 'export_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(facultyGrant.status, 400);
   const facBody = await facultyGrant.json();
@@ -479,7 +483,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['view_own_profile', 'export_reports']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(studentGrant.status, 400);
   const stuBody = await studentGrant.json();
@@ -496,7 +500,7 @@ test('A119: Non-admin roles cannot be granted export_reports permission in role 
         permissions: ['manage_users', 'view_reports', 'export_reports', 'view_audit_logs']
       })
     },
-    'admin'
+    'superadmin'
   );
   assert.equal(adminGrant.status, 200);
   const adminBody = await adminGrant.json();

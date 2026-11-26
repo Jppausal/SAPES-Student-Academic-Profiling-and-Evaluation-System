@@ -131,13 +131,15 @@ function formatHumanReadableActivity(log, currentUser) {
   const viewerId = String(currentUser?.userId || '');
   const logUserId = String(log.userId?._id || log.userId || '');
   const isActor = Boolean(viewerId && logUserId === viewerId);
-  const isViewerAdmin = currentUser?.role === 'admin';
+  const isViewerAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const details = log.details && typeof log.details === 'object' && !Array.isArray(log.details)
     ? log.details
     : {};
 
   const logUserRole = log.userRole || log.userId?.role || 'user';
-  const roleName = logUserRole === 'admin'
+  const roleName = logUserRole === 'superadmin'
+    ? 'Superadmin'
+    : logUserRole === 'admin'
     ? 'Administrator'
     : logUserRole === 'faculty'
       ? 'Faculty'
@@ -689,7 +691,7 @@ router.get(
 router.get(
   '/',
   authenticateToken,
-  authorizeRoles('admin'),
+  authorizeRoles('superadmin'),
   authorizePermission('view_audit_logs'),
   async (req, res) => {
     try {
