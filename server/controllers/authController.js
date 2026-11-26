@@ -119,14 +119,15 @@ const createApplicationToken = (user) => {
   );
 };
 
-router.post('/login', checkLoginRateLimit, verifyHuman, async (req, res) => {
+router.post('/sessions', checkLoginRateLimit, verifyHuman, async (req, res) => {
   try {
-    const { username, password } = req.body || {};
-    if (typeof username !== 'string' || !username.trim() || typeof password !== 'string' || !password) {
-      return res.status(400).json({ success: false, message: 'Username and password are required' });
+    const { email, username, password } = req.body || {};
+    const loginIdentifierInput = email ?? username;
+    if (typeof loginIdentifierInput !== 'string' || !loginIdentifierInput.trim() || typeof password !== 'string' || !password) {
+      return res.status(400).json({ success: false, message: 'Email/username and password are required' });
     }
 
-    const loginIdentifier = username.trim();
+    const loginIdentifier = loginIdentifierInput.trim();
     const { account, role, ambiguous } = await findAccountByIdentifier(
       loginIdentifier,
       ['email', 'username', 'institutionId', 'studentNumber'],
@@ -205,7 +206,7 @@ router.post('/login', checkLoginRateLimit, verifyHuman, async (req, res) => {
   }
 });
 
-router.post('/logout', async (req, res) => {
+router.delete('/sessions', async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -236,7 +237,7 @@ router.post('/logout', async (req, res) => {
   return res.json({ success: true, message: 'Logout successful' });
 });
 
-router.post('/change-password', authenticateToken, changePasswordLimiter, async (req, res) => {
+router.post('/passwords', authenticateToken, changePasswordLimiter, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
     if (typeof newPassword !== 'string' || newPassword.length < 8) {
@@ -379,7 +380,7 @@ router.put('/settings', authenticateToken, async (req, res) => {
   }
 });
 
-router.post('/password-reset/request', verifyHuman, passwordResetRequestLimiter, async (req, res) => {
+router.post('/password-resets/requests', verifyHuman, passwordResetRequestLimiter, async (req, res) => {
   const genericResponse = { success: true, message: 'If the account is eligible, a verification code has been sent to its registered institutional email.' };
   try {
     await require('../utils/systemSettings').requireIntegration('smtp');
@@ -406,7 +407,7 @@ router.post('/password-reset/request', verifyHuman, passwordResetRequestLimiter,
   }
 });
 
-router.post('/password-reset/verify', passwordResetVerifyLimiter, async (req, res) => {
+router.post('/password-resets/verifications', passwordResetVerifyLimiter, async (req, res) => {
   try {
     const { username, code } = req.body || {};
     if (typeof username !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
@@ -471,7 +472,7 @@ router.post('/password-reset/verify', passwordResetVerifyLimiter, async (req, re
   }
 });
 
-router.post('/password-reset/confirm', async (req, res) => {
+router.post('/password-resets', async (req, res) => {
   try {
     const { resetAuthorization, newPassword } = req.body || {};
     if (
@@ -577,11 +578,11 @@ router.put('/settings', authenticateToken, async (req, res) => {
   }
 });
 
-router.get('/session', authenticateToken, async (req, res) => {
+router.get('/sessions', authenticateToken, async (req, res) => {
   return res.json({ success: true, user: safeUser(req.user) });
 });
 
-router.post('/google', async (req, res) => {
+router.post('/google-identities', async (req, res) => {
   try {
     await require('../utils/systemSettings').requireIntegration('googleAuth');
     const { credential } = req.body || {};
@@ -644,6 +645,9 @@ router.post('/google', async (req, res) => {
     role = identityLookup.role;
     if (identityLookup.ambiguous) {
       return res.status(409).json({ success: false, message: 'This email matches multiple SAPES accounts.' });
+    }
+    if (role === 'superadmin') {
+      return res.status(403).json({ success: false, message: 'Superadmin accounts must use password sign-in' });
     }
 
     const { firstName, lastName } = getGoogleName(payload);

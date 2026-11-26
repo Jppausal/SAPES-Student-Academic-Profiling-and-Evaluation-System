@@ -20,12 +20,12 @@ const features = [
 export function AuthLayout({ title, subtitle, children, onBack }: AuthLayoutProps) {
   return (
     <main
-      className="relative isolate flex min-h-screen items-center justify-center bg-brand-900 px-4 py-8 sm:px-8"
+      className="relative isolate flex min-h-screen min-h-[100dvh] items-center justify-center bg-brand-900 px-4 py-8 sm:px-8"
     >
       <AuthBackground />
 
-      <div className="relative z-10 grid w-full max-w-6xl items-center gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
-        <section className="mx-auto flex w-full max-w-xl flex-col justify-center text-white">
+      <div className="relative z-10 grid w-full min-w-0 max-w-6xl grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14">
+        <section className="mx-auto flex w-full min-w-0 max-w-xl flex-col justify-center text-white">
           <div className="flex items-center gap-4">
             <img
               src={logo}
@@ -57,7 +57,7 @@ export function AuthLayout({ title, subtitle, children, onBack }: AuthLayoutProp
           </div>
         </section>
 
-        <div className="relative mx-auto w-full max-w-md">
+        <div className="relative mx-auto w-full min-w-0 max-w-md">
           <MotionConfig reducedMotion="user">
             <motion.section
               initial={{ opacity: 0, scale: 0.92, y: 18 }}

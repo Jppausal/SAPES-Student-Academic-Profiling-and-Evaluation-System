@@ -332,7 +332,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="relative flex h-9 w-9 items-center justify-center rounded-lg text-brand-100 transition hover:bg-white/10 hover:text-white"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
-                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden="true" />
               </button>
               {facultyNotificationsOpen && (
                 <div

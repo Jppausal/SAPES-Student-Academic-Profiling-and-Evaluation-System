@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const RolePermission = require('../models/RolePermission');
 const AuditLog = require('../models/AuditLog');
@@ -30,7 +31,7 @@ const query = value => {
   result.lean = async () => value;
   return result;
 };
-const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student };
+const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student, superadmin: SuperAdminUser };
 
 function mockIdentifierLookup(t, role, value) {
   for (const [accountRole, Model] of Object.entries(accountModels)) {
@@ -72,13 +73,13 @@ test('verified password reset is single-use, including concurrent confirmations'
     body: JSON.stringify(body)
   });
 
-  const verification = await post('/password-reset/verify', { username: state.username, code: '123456' });
+  const verification = await post('  /password-resets/verifications', { username: state.username, code: '123456' });
   assert.equal(verification.status, 200);
   const { resetAuthorization } = await verification.json();
   assert.equal((await post('/password-reset/verify', { username: state.username, code: '123456' })).status, 400);
   const body = { resetAuthorization, newPassword: 'Fictional-test-password' };
   const responses = await Promise.all([
-    post('/password-reset/confirm', body),
+    post('    /password-resets', body),
     post('/password-reset/confirm', body)
   ]);
   assert.deepEqual(responses.map(response => response.status).sort(), [200, 400]);

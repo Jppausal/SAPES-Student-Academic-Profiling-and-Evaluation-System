@@ -22,9 +22,9 @@ const availablePermissions = [
   'view_audit_logs'
 ];
 
-const requireAdmin = [authenticateToken, authorizeRoles('admin')];
+const requireSuperAdmin = [authenticateToken, authorizeRoles('superadmin')];
 
-router.get('/', ...requireAdmin, async (req, res) => {
+router.get('/', ...requireSuperAdmin, async (req, res) => {
   try {
     const configured = await RolePermission.find({ role: { $in: roles } }).lean();
     const byRole = new Map(configured.map((item) => [item.role, item.permissions]));
@@ -44,7 +44,7 @@ router.get('/', ...requireAdmin, async (req, res) => {
   }
 });
 
-router.put('/:role', ...requireAdmin, async (req, res) => {
+router.put('/:role', ...requireSuperAdmin, async (req, res) => {
   try {
     const { role } = req.params;
     const { permissions } = req.body || {};

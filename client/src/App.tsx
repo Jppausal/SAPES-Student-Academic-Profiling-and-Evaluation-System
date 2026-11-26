@@ -17,11 +17,13 @@ import { DepartmentEnrollmentDashboard } from './components/faculty/DepartmentEn
 import { FacultyActivityLogs } from './components/faculty/FacultyActivityLogs';
 import { FacultyWorkspaceHeader } from './components/faculty/FacultyWorkspaceHeader';
 import { AdminPortal } from './components/admin/AdminPortal';
+import { SuperAdminPortal } from './components/admin/SuperAdminPortal';
 import { AuthLandingPage } from './pages/auth/AuthLandingPage';
 import LoginPage from './pages/auth/LoginPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { EvaluationTarget, FacultyPage } from './types';
 import { DEPARTMENT_PROGRAMS } from './lib/academicPrograms';
+import sapesBackground from './assets/branding/sapesbg.png';
 
 type AuthView = 'landing' | 'login' | 'forgot-password' | 'dashboard';
 type StudentTab = 'dashboard' | 'records' | 'profile' | 'audit';
@@ -71,7 +73,7 @@ const AppContent: React.FC = () => {
   }, [authView, currentUser, sessionReady]);
 
   if (!sessionReady) {
-    return <div className="flex min-h-screen items-center justify-center bg-slate-100 text-sm font-medium text-slate-500">Validating your session…</div>;
+    return <div className="flex min-h-screen min-h-[100dvh] items-center justify-center bg-slate-100 text-sm font-medium text-slate-500">Validating your session…</div>;
   }
 
   if (authView === 'forgot-password') {
@@ -80,7 +82,7 @@ const AppContent: React.FC = () => {
 
   if (authView === 'login' || authView === 'landing' || !currentUser) {
     return (
-      <div className="relative min-h-screen bg-brand-950">
+      <div className="relative min-h-screen min-h-[100dvh] bg-brand-950">
         <MotionConfig reducedMotion="user">
           <AnimatePresence initial={false}>
             {authView === 'login' ? (
@@ -90,7 +92,7 @@ const AppContent: React.FC = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.35, ease: 'easeInOut' }}
-                className="absolute inset-0 min-h-screen bg-brand-950"
+                className="absolute inset-0 min-h-screen min-h-[100dvh] bg-brand-950"
               >
                 <LoginPage
                   onLogin={async (username, password, recaptchaToken) => {
@@ -114,7 +116,7 @@ const AppContent: React.FC = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.35, ease: 'easeInOut' }}
-                className="absolute inset-0 min-h-screen bg-brand-950"
+                className="absolute inset-0 min-h-screen min-h-[100dvh] bg-brand-950"
               >
                 <AuthLandingPage onLogin={() => setAuthView('login')} />
               </motion.div>
@@ -132,9 +134,19 @@ const AppContent: React.FC = () => {
   const departmentProgram = currentUser?.isVerifiedEnrollmentOfficer && currentUser.departmentCode
     ? DEPARTMENT_PROGRAMS[currentUser.departmentCode]
     : undefined;
+  const hasWorkspaceBackground = currentUser?.role === 'student' || currentUser?.role === 'faculty';
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans selection:bg-brand-600 selection:text-white">
+    <div
+      className="min-h-screen min-h-[100dvh] bg-slate-100/70 text-slate-900 flex flex-col font-sans selection:bg-brand-600 selection:text-white"
+      style={hasWorkspaceBackground ? {
+        backgroundImage: `url("${sapesBackground}")`,
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+        backgroundSize: 'cover',
+        backgroundAttachment: 'fixed',
+      } : undefined}
+    >
       <Navbar
         activePage={activePage}
         onNavigate={navigateFacultyPage}
@@ -161,7 +173,7 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
+      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' || currentUser?.role === 'superadmin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
         {currentUser?.role === 'student' && (
           <StudentPortal
             activeTab={studentActiveTab}
@@ -198,6 +210,7 @@ const AppContent: React.FC = () => {
           </div>
         )}
         {currentUser?.role === 'admin' && <AdminPortal />}
+        {currentUser?.role === 'superadmin' && <SuperAdminPortal />}
       </main>
 
       <footer className="mt-auto border-t border-slate-200 bg-white py-5">

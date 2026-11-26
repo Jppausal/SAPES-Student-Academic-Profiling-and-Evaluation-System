@@ -138,7 +138,7 @@ test('Student can view own activity history with human-readable descriptions', a
   t.mock.method(AuditLog, 'countDocuments', async () => mockStudentLogs.length);
   t.mock.method(AuditLog, 'find', () => query(mockStudentLogs));
 
-  const res = await request('/api/audit-logs/mine?page=1&limit=20', { method: 'GET' }, { userId: studentId, role: 'student' });
+  const res = await request('/api/audit-logs/personal?page=1&limit=20', { method: 'GET' }, { userId: studentId, role: 'student' });
   assert.equal(res.status, 200);
 
   const body = await res.json();
@@ -209,7 +209,7 @@ test('Faculty can view own evaluations and approvals in activity history', async
   t.mock.method(AuditLog, 'countDocuments', async () => mockFacultyLogs.length);
   t.mock.method(AuditLog, 'find', () => query(mockFacultyLogs));
 
-  const res = await request('/api/audit-logs/mine?page=1&limit=20', { method: 'GET' }, { userId: facultyId, role: 'faculty' });
+  const res = await request('/api/audit-logs/personal?page=1&limit=20', { method: 'GET' }, { userId: facultyId, role: 'faculty' });
   assert.equal(res.status, 200);
 
   const body = await res.json();
@@ -231,7 +231,7 @@ test('Faculty can view own evaluations and approvals in activity history', async
   assert.equal(approvalEntry.actor, 'You');
 });
 
-test('Category filter works on /api/audit-logs/mine', async (t) => {
+test('Category filter works on /api/audit-logs/personal', async (t) => {
   const { request } = await setupServer(t);
   const facultyId = '507f1f77bcf86cd799439022';
 
@@ -250,7 +250,7 @@ test('Category filter works on /api/audit-logs/mine', async (t) => {
     return query([]);
   });
 
-  const res = await request('/api/audit-logs/mine?category=security', { method: 'GET' }, { userId: facultyId, role: 'faculty' });
+  const res = await request('/api/audit-logs/personal?category=security', { method: 'GET' }, { userId: facultyId, role: 'faculty' });
   assert.equal(res.status, 200);
   assert.ok(capturedFilter);
   assert.ok(capturedFilter.action);
@@ -259,18 +259,18 @@ test('Category filter works on /api/audit-logs/mine', async (t) => {
   assert.ok(capturedFilter.action.$in.includes('PASSWORD_CHANGED'));
 });
 
-test('Unauthorized users cannot access /api/audit-logs/mine', async (t) => {
+test('Unauthorized users cannot access /api/audit-logs/personal', async (t) => {
   const { request } = await setupServer(t);
   t.mock.method(SessionToken, 'findOne', () => query({ _id: 'session-token' }));
 
   // 1. Missing token
-  const unauthRes = await request('/api/audit-logs/mine', { method: 'GET' }, null);
+  const unauthRes = await request('/api/audit-logs/personal', { method: 'GET' }, null);
   assert.equal(unauthRes.status, 401);
 
   // 2. Admin cannot call /mine (admin uses /api/audit-logs)
   t.mock.method(AdminUser, 'findById', (id) =>
     query({ _id: id, role: 'admin', accountStatus: 'active' })
   );
-  const adminRes = await request('/api/audit-logs/mine', { method: 'GET' }, { userId: 'admin1', role: 'admin' });
+  const adminRes = await request('/api/audit-logs/personal', { method: 'GET' }, { userId: 'admin1', role: 'admin' });
   assert.equal(adminRes.status, 403);
 });

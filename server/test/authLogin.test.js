@@ -7,9 +7,10 @@ const { OAuth2Client } = require('google-auth-library');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const authRoutes = require('../routes/authRoutes');
-const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student };
+const accountModels = { admin: AdminUser, faculty: FacultyUser, student: Student, superadmin: SuperAdminUser };
 test.beforeEach(t => {
   t.mock.method(require('../models/SystemSettings'), 'findById', () => ({ lean: async () => null }));
 });
@@ -72,7 +73,7 @@ test('restored faculty sessions retain enrollment officer department metadata', 
     isVerifiedEnrollmentOfficer: account.isVerifiedEnrollmentOfficer
   }, process.env.JWT_SECRET);
   const response = await fetch(
-    `http://127.0.0.1:${server.address().port}/api/auth/session`,
+    `http://127.0.0.1:${server.address().port}/api/auth/sessions`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
 
@@ -138,11 +139,11 @@ test('student login authenticates from the Student collection', async (t) => {
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: '2021301234@student.buksu.edu.ph', password: 'student123' })
+    body: JSON.stringify({ email: '2021301234@student.buksu.edu.ph', password: 'student123' })
   });
 
   assert.equal(response.status, 200);
@@ -209,7 +210,7 @@ test('login accepts legacy plain-text password hashes for existing accounts', as
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -257,7 +258,7 @@ test('admin login resolves accounts from the admin users collection', async (t) 
   });
 
   const address = server.address();
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/login`, {
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: 'registrar', password: 'admin-password' })
@@ -265,6 +266,49 @@ test('admin login resolves accounts from the admin users collection', async (t) 
 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).user.role, 'admin');
+});
+
+test('superadmin login resolves accounts from its isolated account collection', async (t) => {
+  const originalFindOnes = Object.fromEntries(
+    Object.entries(accountModels).map(([role, AccountModel]) => [role, AccountModel.findOne])
+  );
+  const originalCreateSessionToken = SessionToken.create;
+  const originalJwtSecret = process.env.JWT_SECRET;
+  mockAccountCollections([{
+    _id: 'superadmin-account-id',
+    username: 'system.owner',
+    email: 'system.owner@buksu.edu.ph',
+    passwordHash: await bcrypt.hash('superadmin-password', 4),
+    role: 'superadmin',
+    accountStatus: 'active',
+    save: async () => {}
+  }]);
+  SessionToken.create = async () => ({});
+  process.env.JWT_SECRET = 'test-secret';
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/auth', authRoutes);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    for (const [role, AccountModel] of Object.entries(accountModels)) {
+      AccountModel.findOne = originalFindOnes[role];
+    }
+    SessionToken.create = originalCreateSessionToken;
+    if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalJwtSecret;
+  });
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'system.owner@buksu.edu.ph', password: 'superadmin-password' })
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).user.role, 'superadmin');
 });
 
 test('login authenticates faculty by email and keeps legacy username fallback', async (t) => {
@@ -320,7 +364,7 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/login`;
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/sessions`;
   const facultyResponse = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -432,7 +476,7 @@ test('Google student sign-in creates an enrolled account from the verified ident
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/google`;
+  const baseUrl =   `http://127.0.0.1:${address.port}/api/auth/google-identities`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -529,7 +573,7 @@ test('Google student sign-in links to existing student profile by institutionId 
   });
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/api/auth/google`;
+  const baseUrl =   `http://127.0.0.1:${address.port}/api/auth/google-identities`;
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

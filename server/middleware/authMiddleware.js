@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-const ROLES = new Set(['admin', 'faculty', 'student']);
+const ROLES = new Set(['admin', 'faculty', 'student', 'superadmin']);
 
 const authenticateToken = (req, res, next) => {
   const authorization = req.headers.authorization;
