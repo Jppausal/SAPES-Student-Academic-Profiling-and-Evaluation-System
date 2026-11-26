@@ -1,9 +1,11 @@
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 
 const ACCOUNT_MODELS = {
   admin: AdminUser,
+  superadmin: SuperAdminUser,
   faculty: FacultyUser,
   student: Student
 };
@@ -11,6 +13,7 @@ const ACCOUNT_MODELS = {
 const getAccountModel = (role) => ACCOUNT_MODELS[role] || null;
 const getAccountModelName = (role) => ({
   admin: 'AdminUser',
+  superadmin: 'SuperAdminUser',
   faculty: 'FacultyUser',
   student: 'Student'
 }[role] || null);

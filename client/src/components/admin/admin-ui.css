@@ -90,8 +90,8 @@
 }
 
 .admin-primary-button {
-  border: 1px solid var(--admin-blue);
-  background: var(--admin-blue);
+  border: 1px solid var(--admin-blue, #073474);
+  background: var(--admin-blue, #073474);
   color: #fff;
 }
 

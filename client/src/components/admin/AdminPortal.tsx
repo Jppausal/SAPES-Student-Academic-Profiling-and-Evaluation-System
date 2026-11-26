@@ -4,8 +4,6 @@ import { UserAccount, UserRole } from '../../types';
 import { UserManagementModal } from './UserManagementModal';
 import { BackendAcademicRecordManager } from './BackendAcademicRecordManager';
 import { AdminReportsView } from './AdminReportsView';
-import { SystemAuditLogsView } from './SystemAuditLogsView';
-import { RolePermissionsPanel } from './RolePermissionsPanel';
 import { AdminSettings } from './AdminSettings';
 import { ExecutiveAnalyticsDashboard } from './ExecutiveAnalyticsDashboard';
 import { BulkStudentImportModal } from './BulkStudentImportModal';
@@ -15,8 +13,6 @@ import {
   Settings,
   GraduationCap,
   FileCheck2,
-  Activity,
-  KeyRound,
   Plus,
   Edit3,
   UserX,
@@ -37,7 +33,7 @@ export const AdminPortal: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<
-    'users' | 'permissions' | 'academic-records' | 'reports' | 'executive-dashboard' | 'logs' | 'settings'
+    'users' | 'academic-records' | 'reports' | 'executive-dashboard' | 'settings'
   >('users');
 
   // User Management Modal State
@@ -49,7 +45,8 @@ export const AdminPortal: React.FC = () => {
 
   // User search
   const [userSearch, setUserSearch] = useState('');
-  const filteredUsers = users.filter((u) => {
+  const operationalUsers = users.filter((u) => u.role === 'student' || u.role === 'faculty');
+  const filteredUsers = operationalUsers.filter((u) => {
     const q = userSearch.toLowerCase();
     return (
       !q ||
@@ -99,7 +96,7 @@ export const AdminPortal: React.FC = () => {
         <div>
           <div className="admin-context-line">
             <span className="admin-context-badge">
-              Registrar & System Administrator
+              Registrar Operations
             </span>
             <span>
               Admin: {currentUser?.fullName || 'Registrar Admin'}
@@ -109,7 +106,7 @@ export const AdminPortal: React.FC = () => {
             Administration
           </h1>
           <p>
-            Manage student records, account access, and system configuration.
+            Manage student records, operational accounts, and academic reporting.
           </p>
         </div>
 
@@ -151,28 +148,21 @@ export const AdminPortal: React.FC = () => {
               ],
             },
             {
-              title: 'Access management',
+              title: 'Operations',
               items: [
-                { id: 'users', label: 'User accounts', icon: Users },
-                { id: 'permissions', label: 'Roles & permissions', icon: KeyRound },
-              ],
-            },
-            {
-              title: 'System',
-              items: [
-                { id: 'settings', label: 'System settings', icon: Settings },
-                { id: 'logs', label: 'Audit logs', icon: Activity },
+                { id: 'users', label: 'Operational accounts', icon: Users },
+                { id: 'settings', label: 'Academic period', icon: Settings },
               ],
             },
           ].map(group => <div className="admin-nav-group" key={group.title}>
             <p>{group.title}</p>
-            {group.items.map(item => <button key={item.id} type="button" aria-current={activeTab === item.id ? 'page' : undefined} className={activeTab === item.id ? 'is-active' : ''} onClick={() => setActiveTab(item.id as typeof activeTab)}><item.icon aria-hidden="true" /><span>{item.label}</span>{item.id === 'users' && <small>{users.length}</small>}</button>)}
+            {group.items.map(item => <button key={item.id} type="button" aria-current={activeTab === item.id ? 'page' : undefined} className={activeTab === item.id ? 'is-active' : ''} onClick={() => setActiveTab(item.id as typeof activeTab)}><item.icon aria-hidden="true" /><span>{item.label}</span>{item.id === 'users' && <small>{operationalUsers.length}</small>}</button>)}
           </div>)}
           <p className="admin-sidebar-note">Personal password and notification preferences are in <strong>My account</strong>, under your profile menu.</p>
         </nav>
         <main key={activeTab} className="admin-content workspace-page-transition" aria-label="Selected administration section">
       {/* TAB 1: USERS & ACCESS CONTROL */}
-      {activeTab === 'settings' && <AdminSettings onAudit={() => setActiveTab('logs')} />}
+      {activeTab === 'settings' && <AdminSettings scope="admin" />}
       {activeTab === 'users' && (
         <div className="admin-page-stack" role="tabpanel">
           {userActionError && (
@@ -193,7 +183,7 @@ export const AdminPortal: React.FC = () => {
               />
             </div>
             <span className="admin-count">
-              Total Accounts: <strong className="text-slate-900">{users.length}</strong>
+              Total Accounts: <strong className="text-slate-900">{operationalUsers.length}</strong>
             </span>
           </section>
 
@@ -320,17 +310,12 @@ export const AdminPortal: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'permissions' && <RolePermissionsPanel />}
-
       {/* TAB 2: ACADEMIC RECORDS & MAJOR GWA CONFIGURATION */}
       {activeTab === 'academic-records' && <BackendAcademicRecordManager />}
       {/* TAB 3: INSTITUTIONAL REPORTS */}
       {activeTab === 'reports' && <AdminReportsView />}
       {/* TAB 4: EXECUTIVE ANALYTICS (DEAN'S OVERVIEW) */}
       {activeTab === 'executive-dashboard' && <ExecutiveAnalyticsDashboard />}
-
-      {/* TAB 5: SECURITY AUDIT TRAIL */}
-      {activeTab === 'logs' && <SystemAuditLogsView />}
 
       </main>
       </div>

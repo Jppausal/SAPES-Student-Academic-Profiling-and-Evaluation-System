@@ -17,6 +17,7 @@ import { DepartmentEnrollmentDashboard } from './components/faculty/DepartmentEn
 import { FacultyActivityLogs } from './components/faculty/FacultyActivityLogs';
 import { FacultyWorkspaceHeader } from './components/faculty/FacultyWorkspaceHeader';
 import { AdminPortal } from './components/admin/AdminPortal';
+import { SuperAdminPortal } from './components/admin/SuperAdminPortal';
 import { AuthLandingPage } from './pages/auth/AuthLandingPage';
 import LoginPage from './pages/auth/LoginPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
@@ -172,7 +173,7 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
+      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' || currentUser?.role === 'superadmin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
         {currentUser?.role === 'student' && (
           <StudentPortal
             activeTab={studentActiveTab}
@@ -209,6 +210,7 @@ const AppContent: React.FC = () => {
           </div>
         )}
         {currentUser?.role === 'admin' && <AdminPortal />}
+        {currentUser?.role === 'superadmin' && <SuperAdminPortal />}
       </main>
 
       <footer className="mt-auto border-t border-slate-200 bg-white py-5">
