@@ -142,7 +142,7 @@ test('student login authenticates from the Student collection', async (t) => {
   const response = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: '2021301234@student.buksu.edu.ph', password: 'student123' })
+    body: JSON.stringify({ email: '2021301234@student.buksu.edu.ph', password: 'student123' })
   });
 
   assert.equal(response.status, 200);
