@@ -8,7 +8,13 @@ const DEFAULT_PERMISSIONS = {
 
 const authorizePermission = (permission) => async (req, res, next) => {
   try {
-    const rolePermissions = await RolePermission.findOne({ role: req.user?.role }).lean();
+    let rolePermissions = null;
+    try {
+      rolePermissions = await RolePermission.findOne({ role: req.user?.role }).lean();
+    } catch (dbErr) {
+      console.warn('RolePermission DB lookup failed, falling back to DEFAULT_PERMISSIONS:', dbErr.message);
+    }
+
     const configuredPermissions = rolePermissions?.permissions || DEFAULT_PERMISSIONS[req.user?.role] || [];
     const permissions = req.user?.role === 'student'
       ? [...new Set([...configuredPermissions, 'view_own_audit_logs'])]
@@ -30,7 +36,13 @@ const authorizePermission = (permission) => async (req, res, next) => {
 
 const authorizeAnyPermission = (...permissionsToCheck) => async (req, res, next) => {
   try {
-    const rolePermissions = await RolePermission.findOne({ role: req.user?.role }).lean();
+    let rolePermissions = null;
+    try {
+      rolePermissions = await RolePermission.findOne({ role: req.user?.role }).lean();
+    } catch (dbErr) {
+      console.warn('RolePermission DB lookup failed, falling back to DEFAULT_PERMISSIONS:', dbErr.message);
+    }
+
     const permissions = rolePermissions?.permissions || DEFAULT_PERMISSIONS[req.user?.role] || [];
 
     if (!permissionsToCheck.some((permission) => permissions.includes(permission))) {
