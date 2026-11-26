@@ -15,7 +15,7 @@ const sessionTokenSchema = new mongoose.Schema(
     },
     accountRole: {
       type: String,
-      enum: ['admin', 'faculty', 'student'],
+      enum: ['admin', 'faculty', 'student', 'superadmin'],
       required: true
     },
     expiresAt: {

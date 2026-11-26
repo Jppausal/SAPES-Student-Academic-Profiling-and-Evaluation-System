@@ -8,6 +8,7 @@
     "start": "nodemon server.js",
     "start:prod": "node server.js",
     "seed": "node scripts/seedAccounts.js",
+    "seed:superadmin": "node scripts/createSuperAdmin.js",
     "seed:demo": "node seed/seed.js",
     "seed:student-test-records": "node scripts/seedStudentTestAcademicRecords.js",
     "seed:student-demo-record": "node scripts/seedStudentAcademicDemoRecord.js",

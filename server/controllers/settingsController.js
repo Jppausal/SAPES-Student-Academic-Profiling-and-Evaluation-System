@@ -1,12 +1,11 @@
 const crypto = require('node:crypto');
 const router = require('express').Router();
 const SystemSettings = require('../models/SystemSettings');
-const AdminUser = require('../models/AdminUser');
 const CredentialMfaToken = require('../models/CredentialMfaToken');
 const AuditLog = require('../models/AuditLog');
 const authenticate = require('../middleware/authMiddleware');
 const roles = require('../middleware/roleMiddleware');
-const { authorizePermission } = require('../middleware/permissionMiddleware');
+const { getAccountModel, getAccountModelName } = require('../utils/accountCollections');
 const {
   readSettings,
   configuration,
@@ -56,22 +55,22 @@ router.get('/public', async (_req, res) => {
   }
 });
 
-router.use(authenticate, roles('admin'), authorizePermission('manage_users'));
+router.post('/passwords', authenticate, roles('admin', 'superadmin'), async (req, res) => {
+  try {
+    const result = await generatePassword({ length: req.query.length });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message || 'Failed to generate password.' });
+  }
+});
+
+router.use(authenticate, roles('superadmin'));
 
 router.get('/', async (_req, res) => {
   try {
     res.json({ success: true, data: await readSettings({ admin: true }) });
   } catch {
     res.status(503).json({ success: false, message: 'Unable to load settings.' });
-  }
-});
-
-router.post('/generate-password', async (req, res) => {
-  try {
-    const result = await generatePassword({ length: req.query.length });
-    res.json({ success: true, data: result });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message || 'Failed to generate password.' });
   }
 });
 
@@ -122,8 +121,8 @@ router.put('/', async (req, res) => {
 
     await AuditLog.create({
       userId: req.user.userId,
-      userRole: 'admin',
-      userModel: 'AdminUser',
+      userRole: req.user.role,
+      userModel: getAccountModelName(req.user.role),
       action: 'SYSTEM_SETTINGS_UPDATED',
       targetType: 'system_settings',
       details: { changes }
@@ -136,7 +135,7 @@ router.put('/', async (req, res) => {
 });
 
 // Endpoint to dispatch a 6-digit MFA security verification code to administrator email
-router.post('/credentials/send-mfa', mfaSendLimiter, async (req, res) => {
+router.post('/credential-mfa-requests', mfaSendLimiter, async (req, res) => {
   try {
     const { integration } = req.body || {};
     const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator'];
@@ -148,9 +147,9 @@ router.post('/credentials/send-mfa', mfaSendLimiter, async (req, res) => {
       });
     }
 
-    const admin = await AdminUser.findById(req.user.userId).select('email username').lean();
-    let recipientEmail = admin?.email;
-    if (!recipientEmail || admin?.username === 'admin.test' || recipientEmail === 'admin.test@buksu.edu.ph') {
+    const systemAdmin = await getAccountModel(req.user.role).findById(req.user.userId).select('email username').lean();
+    let recipientEmail = systemAdmin?.email;
+    if (!recipientEmail || systemAdmin?.username === 'admin.test' || recipientEmail === 'admin.test@buksu.edu.ph') {
       recipientEmail = 'lolenseu.maureal@gmail.com';
     } else {
       recipientEmail = (recipientEmail || process.env.SMTP_USER || process.env.SMTP_FROM || 'lolenseu.maureal@gmail.com').trim();
@@ -213,7 +212,7 @@ router.post('/credentials/send-mfa', mfaSendLimiter, async (req, res) => {
 });
 
 // Endpoint to actively verify a credential against the provider before saving or from overview
-router.post('/credentials/verify', credentialVerifyLimiter, async (req, res) => {
+router.post('/credential-verifications', credentialVerifyLimiter, async (req, res) => {
   try {
     const { integration, customKey, customSecretKey, useActive } = req.body || {};
     const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator'];
@@ -389,8 +388,8 @@ router.put('/credentials', async (req, res) => {
 
     await AuditLog.create({
       userId: req.user.userId,
-      userRole: 'admin',
-      userModel: 'AdminUser',
+      userRole: req.user.role,
+      userModel: getAccountModelName(req.user.role),
       action: isReset ? 'INTEGRATION_CREDENTIAL_RESET' : 'INTEGRATION_CREDENTIAL_CUSTOMIZED',
       targetType: 'system_settings',
       details: auditDetails
