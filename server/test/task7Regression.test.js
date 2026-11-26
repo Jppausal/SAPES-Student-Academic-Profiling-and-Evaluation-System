@@ -73,17 +73,17 @@ test('verified password reset is single-use, including concurrent confirmations'
     body: JSON.stringify(body)
   });
 
-  const verification = await post('  /password-resets/verifications', { username: state.username, code: '123456' });
+  const verification = await post('/password-resets/verifications', { username: state.username, code: '123456' });
   assert.equal(verification.status, 200);
   const { resetAuthorization } = await verification.json();
-  assert.equal((await post('/password-reset/verify', { username: state.username, code: '123456' })).status, 400);
+  assert.equal((await post('/password-resets/verifications', { username: state.username, code: '123456' })).status, 400);
   const body = { resetAuthorization, newPassword: 'Fictional-test-password' };
   const responses = await Promise.all([
-    post('    /password-resets', body),
-    post('/password-reset/confirm', body)
+    post('/password-resets', body),
+    post('/password-resets', body)
   ]);
   assert.deepEqual(responses.map(response => response.status).sort(), [200, 400]);
-  assert.equal((await post('/password-reset/confirm', body)).status, 400);
+  assert.equal((await post('/password-resets', body)).status, 400);
   assert.equal(revocations.mock.callCount(), 0);
   assert.equal(state.passwordResetCodeHash, undefined);
 });
@@ -101,7 +101,7 @@ test('inactive accounts cannot verify password-reset codes', async t => {
   };
   mockIdentifierLookup(t, 'admin', inactive);
   const base = await serve(t, '/auth', require('../routes/authRoutes'));
-  const response = await fetch(base + '/password-reset/verify', {
+  const response = await fetch(base + '/password-resets/verifications', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: inactive.username, code: '123456' })
@@ -134,7 +134,7 @@ test('authorized academic status updates correctly set the probation flag', asyn
     ['Probation', true],
     ['irregular', false]
   ]) {
-    const response = await fetch(base + '/test-id/status', {
+    const response = await fetch(base + '/test-id/statuses', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ status, reason: expected ? 'Due to failing grades' : undefined })
