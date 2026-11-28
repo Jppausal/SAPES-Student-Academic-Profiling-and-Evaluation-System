@@ -543,7 +543,7 @@ router.put(
         }
       }
       if (username !== undefined && lookup.role !== 'student') user.username = username.trim();
-      if (password !== undefined) user.passwordHash = await bcrypt.hash(password, 10);
+      if (password !== undefined) { user.passwordHash = await bcrypt.hash(password, 10); user.markModified('passwordHash'); }
       if (accountStatus !== undefined) user.accountStatus = accountStatus;
       await user.save();
 

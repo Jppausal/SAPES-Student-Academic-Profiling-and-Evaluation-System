@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, CarFront, Check, ChevronDown, CircuitBoard, Clapperboard, Download, GraduationCap, Monitor, RotateCcw, Search, UsersRound, Utensils } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, CarFront, Check, ChevronDown, CircuitBoard, Clapperboard, Download, GraduationCap, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2, UsersRound, Utensils, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { BackendStudentSearch } from './BackendStudentSearch';
-import { approveStudentEnrollment, fetchFacultyEvaluationRoster, fetchFacultyStudentWorkspace, FacultyRosterStudent, FacultyStudentWorkspace } from '../../lib/api';
+import { AcademicSubject, AcademicTermRecord, approveStudentEnrollment, fetchFacultyEvaluationRoster, fetchFacultyStudentWorkspace, FacultyRosterStudent, FacultyStudentWorkspace, saveAcademicRecord } from '../../lib/api';
 import { TECHNOLOGY_PROGRAMS } from '../../lib/academicPrograms';
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
@@ -66,6 +66,9 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const [loading, setLoading] = useState(false);
   const [loadingStudent, setLoadingStudent] = useState(false);
   const [approvingEnrollment, setApprovingEnrollment] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<AcademicTermRecord | null>(null);
+  const [savingRecord, setSavingRecord] = useState(false);
+  const [recordMessage, setRecordMessage] = useState('');
   const [enrollmentMessage, setEnrollmentMessage] = useState('');
   const [error, setError] = useState('');
   const [manualSearchActive, setManualSearchActive] = useState(false);
@@ -157,6 +160,65 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const academicSubjects = studentWorkspace?.academicRecords.flatMap((record) => record.subjects) || [];
   const totalUnits = academicSubjects.reduce((total, subject) => total + Number(subject.units || 0), 0);
   const completedSubjects = academicSubjects.filter((subject) => subject.status.toLowerCase() === 'completed').length;
+
+  const startEditingRecord = (record: AcademicTermRecord) => {
+    setEditingRecord({
+      academicYear: record.academicYear,
+      semester: record.semester,
+      isDemo: record.isDemo,
+      subjects: record.subjects.map((subject) => ({ ...subject })),
+    });
+    setRecordMessage('');
+    setError('');
+  };
+
+  const updateEditingSubject = <K extends keyof AcademicSubject>(index: number, field: K, value: AcademicSubject[K]) => {
+    setEditingRecord((current) => current ? {
+      ...current,
+      subjects: current.subjects.map((subject, subjectIndex) => subjectIndex === index
+        ? { ...subject, [field]: value }
+        : subject),
+    } : current);
+  };
+
+  const saveEditedRecord = async () => {
+    if (!studentWorkspace || !editingRecord) return;
+    setSavingRecord(true);
+    setError('');
+    setRecordMessage('');
+    try {
+      const savedRecord = await saveAcademicRecord(studentWorkspace.student.institutionId, editingRecord);
+      setStudentWorkspace((current) => {
+        if (!current) return current;
+        const academicRecords = current.academicRecords.map((record) => (
+          record.academicYear === savedRecord.academicYear && record.semester === savedRecord.semester
+            ? savedRecord
+            : record
+        ));
+        const updatedGwas = resolveAcademicGwas(academicRecords);
+        const latestRecord = academicRecords[0];
+        const latestGwas = resolvePeriodGwas(latestRecord);
+        return {
+          ...current,
+          academicRecords,
+          overallGwa: updatedGwas.overallGwa,
+          majorSubjectGwa: updatedGwas.majorSubjectGwa,
+          latestAcademicPeriod: latestRecord ? {
+            academicYear: latestRecord.academicYear,
+            semester: latestRecord.semester,
+            overallGwa: latestGwas.overallGwa,
+            majorSubjectGwa: latestGwas.majorSubjectGwa,
+          } : null,
+        };
+      });
+      setEditingRecord(null);
+      setRecordMessage('Academic record saved.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to save this academic record.');
+    } finally {
+      setSavingRecord(false);
+    }
+  };
 
   const downloadAcademicRecords = () => {
     if (!studentWorkspace) return;
@@ -382,22 +444,56 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
           </div>
 
           <h3 className="text-sm font-bold text-slate-900">Academic records</h3>
-          {studentWorkspace.academicRecords.length ? studentWorkspace.academicRecords.map((term) => (
-            <section key={`${term.academicYear}-${term.semester}`} className="overflow-hidden rounded-md border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2.5"><h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3><span className="text-[10px] font-semibold text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(term).overallGwa)} · Major {formatAcademicGwa(resolvePeriodGwas(term).majorSubjectGwa)}</span></div>
-              <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-xs">
-                <thead className="border-y border-slate-200 text-[10px] uppercase text-slate-500"><tr><th className="px-3 py-2">Code</th><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Status</th></tr></thead>
-                <tbody className="divide-y divide-slate-100">{term.subjects.map((subject) => <tr key={subject.subjectCode}>
-                  <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
-                  <td className="px-3 py-2">{subject.subjectName}</td>
-                  <td className="px-3 py-2">{subject.units}</td>
-                  <td className="px-3 py-2 font-semibold">{subject.grade.toFixed(2)}</td>
-                  <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
-                  <td className="px-3 py-2">{formatStatusLabel(subject.status)}</td>
-                </tr>)}</tbody>
-              </table></div>
-            </section>
-          )) : <p className="rounded-md bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">No academic subjects are recorded for this student.</p>}
+          {recordMessage && <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{recordMessage}</p>}
+          {studentWorkspace.academicRecords.length ? studentWorkspace.academicRecords.map((term) => {
+            const isEditing = editingRecord?.academicYear === term.academicYear && editingRecord.semester === term.semester;
+            const displayedTerm = isEditing ? editingRecord : term;
+            return (
+              <section key={`${term.academicYear}-${term.semester}`} className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2.5">
+                  <h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] font-semibold text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(displayedTerm).overallGwa)} · Major {formatAcademicGwa(resolvePeriodGwas(displayedTerm).majorSubjectGwa)}</span>
+                    {!isEditing && !editingRecord && <button type="button" onClick={() => startEditingRecord(term)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-brand-800 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+                    </button>}
+                  </div>
+                </div>
+                <div className="student-table-scroll overflow-x-auto"><table className={`student-grade-table w-full ${isEditing ? 'min-w-[900px]' : 'min-w-[560px]'} text-left text-xs`}>
+                  <thead className="border-y border-slate-200 text-[10px] uppercase text-slate-500"><tr>
+                    <th className="px-3 py-2">Code</th><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Status</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-100">{displayedTerm.subjects.map((subject, index) => <tr key={`${subject.subjectCode}-${index}`}>
+                    {isEditing ? <>
+                      <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
+                      <td className="px-3 py-2">{subject.subjectName}</td>
+                      <td className="px-3 py-2">{subject.units}</td>
+                      <td className="px-2 py-1.5"><input aria-label="Grade" required type="number" min="0" max="5" step="0.01" value={subject.grade} onChange={(event) => updateEditingSubject(index, 'grade', event.currentTarget.value === '' ? 0 : Number(event.currentTarget.value))} className="w-16 rounded border border-slate-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
+                      <td className="px-2 py-1.5"><input aria-label="Status" required maxLength={50} value={subject.status} onChange={(event) => updateEditingSubject(index, 'status', event.target.value)} className="w-28 rounded border border-slate-200 px-2 py-1.5" /></td>
+                    </> : <>
+                      <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
+                      <td className="px-3 py-2">{subject.subjectName}</td>
+                      <td className="px-3 py-2">{subject.units}</td>
+                      <td className="px-3 py-2 font-semibold">{subject.grade.toFixed(2)}</td>
+                      <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
+                      <td className="px-3 py-2">{formatStatusLabel(subject.status)}</td>
+                    </>}
+                  </tr>)}</tbody>
+                </table></div>
+                {isEditing && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-3">
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => { setEditingRecord(null); setError(''); }} disabled={savingRecord} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                      <X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel
+                    </button>
+                    <button type="button" onClick={() => void saveEditedRecord()} disabled={savingRecord} className="inline-flex items-center gap-1 rounded-md bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+                      <Save className="h-3.5 w-3.5" aria-hidden="true" /> {savingRecord ? 'Saving…' : 'Save record'}
+                    </button>
+                  </div>
+                </div>}
+              </section>
+            );
+          }) : <p className="rounded-md bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">No academic subjects are recorded for this student.</p>}
 
           <section aria-labelledby="academic-record-summary-heading" className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <h3 id="academic-record-summary-heading" className="text-sm font-bold text-slate-900">Summary</h3>
