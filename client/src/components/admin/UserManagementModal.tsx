@@ -106,6 +106,9 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       setShowPassword(false);
       setCopiedPassword(false);
     }
+    setPassword('');
+    setShowPassword(false);
+    setCopiedPassword(false);
     setError('');
   }, [userToEdit, isOpen, roleChoices]);
 
