@@ -424,8 +424,14 @@ router.put(
       if (!canManageRole(req.user.role, lookup.role)) {
         return res.status(404).json({ success: false, message: 'User not found' });
       }
-      if (password !== undefined && lookup.role === 'superadmin' && password.length < 12) {
-        return res.status(400).json({ success: false, message: 'Superadmin passwords must be at least 12 characters' });
+      if (password !== undefined) {
+        const minimumPasswordLength = lookup.role === 'superadmin' ? 12 : 8;
+        if (typeof password !== 'string' || password.length < minimumPasswordLength) {
+          return res.status(400).json({
+            success: false,
+            message: `${lookup.role === 'superadmin' ? 'Superadmin passwords' : 'Passwords'} must be at least ${minimumPasswordLength} characters`
+          });
+        }
       }
 
       const currentStudentNumber = existingUser.institutionId || existingUser.studentNumber;
@@ -543,9 +549,25 @@ router.put(
         }
       }
       if (username !== undefined && lookup.role !== 'student') user.username = username.trim();
-      if (password !== undefined) { user.passwordHash = await bcrypt.hash(password, 10); user.markModified('passwordHash'); }
       if (accountStatus !== undefined) user.accountStatus = accountStatus;
       await user.save();
+
+      if (password !== undefined) {
+        const AccountModel = getAccountModel(lookup.role);
+        const passwordHash = await bcrypt.hash(password, 12);
+        const updateResult = await AccountModel.updateOne(
+          { _id: user._id },
+          { $set: { passwordHash } }
+        );
+        if (updateResult.matchedCount !== 1) {
+          throw new Error('Updated account was not found while saving its password');
+        }
+
+        const savedAccount = await AccountModel.findById(user._id).select('+passwordHash');
+        if (!savedAccount?.passwordHash || !(await bcrypt.compare(password, savedAccount.passwordHash))) {
+          throw new Error('Password update could not be verified in account storage');
+        }
+      }
 
       await AuditLog.create({
         userId: req.user.userId,
