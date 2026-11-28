@@ -16,6 +16,7 @@ import {
   fetchMyStudentReport,
   StudentIdentity,
   StudentReport,
+  ApiAuditLog,
 } from '../../lib/api';
 import { UserSettingsModal } from '../layout/UserSettingsModal';
 import { BackendStudentWorkspace } from './BackendStudentWorkspace';
@@ -31,6 +32,8 @@ interface StudentPortalProps {
   onActiveTabChange: (tab: StudentTab) => void;
   notificationsOpen: boolean;
   onNotificationsOpenChange: (open: boolean) => void;
+  activityNotifications: ApiAuditLog[];
+  notificationError: string;
 }
 
 const statusLabel = (status?: string) => typeof status === 'string' && status.trim()
@@ -42,6 +45,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onActiveTabChange,
   notificationsOpen,
   onNotificationsOpenChange,
+  activityNotifications,
+  notificationError,
 }) => {
   const [identity, setIdentity] = useState<StudentIdentity | null>(null);
   const [report, setReport] = useState<StudentReport | null>(null);
@@ -57,33 +62,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'overview' | 'security' | 'notifications' | 'preferences'>('preferences');
   const [dismissedBanners, setDismissedBanners] = useState<Record<string, boolean>>({});
-  const [readNotifications, setReadNotifications] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (!notificationsOpen) return;
-
-    const activeNotificationIds = [
-      notifications.profileAndAcademicUpdates && !dismissedBanners.academic ? 'academic' : '',
-      notifications.emailAlerts && !dismissedBanners.profile ? 'profile' : '',
-      notifications.securityAlerts && !dismissedBanners.security ? 'security' : '',
-    ].filter(Boolean);
-
-    if (activeNotificationIds.length > 0) {
-      setReadNotifications((previous) => ({
-        ...previous,
-        ...Object.fromEntries(activeNotificationIds.map((id) => [id, true])),
-      }));
-    }
-  }, [
-    notificationsOpen,
-    notifications.profileAndAcademicUpdates,
-    notifications.emailAlerts,
-    notifications.securityAlerts,
-    dismissedBanners.academic,
-    dismissedBanners.profile,
-    dismissedBanners.security,
-  ]);
-
   useEffect(() => {
     let active = true;
     fetchMyStudentIdentity()
@@ -211,6 +189,28 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
 
           <div className="student-notifications-deck">
+            <section aria-labelledby="student-recent-updates-heading">
+              <h3 id="student-recent-updates-heading" className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Recent academic updates</h3>
+              {notificationError && (
+                <p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{notificationError}</p>
+              )}
+              {activityNotifications.length ? (
+                <div className="space-y-2">
+                  {activityNotifications.map((notification) => (
+                    <article key={notification._id || `${notification.timestamp}-${notification.action}`} className="rounded-xl border border-slate-200 bg-white p-3">
+                      <h4 className="text-sm font-bold text-slate-800">{notification.title || 'Academic update'}</h4>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">{notification.description || 'An academic update was recorded in your student workspace.'}</p>
+                      <time className="mt-2 block text-[10px] text-slate-400" dateTime={notification.timestamp}>
+                        {formatPortalDate(notification.timestamp, dateFormat)}
+                      </time>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">No academic updates yet.</p>
+              )}
+            </section>
+
             {/* 1. Academic & Evaluation Notifications */}
             {notifications.profileAndAcademicUpdates && !dismissedBanners.academic && (
               <div className="student-notification-banner student-banner-academic" role="status">
