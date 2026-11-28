@@ -1445,12 +1445,12 @@ router.get(
   }
 );
 
-// Create or replace one academic-year/semester record (admin only)
+// Create or replace one academic-year/semester record.
 router.put(
   '/:institutionId/academic-records',
   authenticateToken,
-  authorizeRoles('admin'),
-  authorizePermission('manage_academic_records'),
+  authorizeRoles('admin', 'faculty'),
+  authorizeAnyPermission('manage_academic_records', 'submit_evaluations'),
   async (req, res) => {
     try {
       const { institutionId } = req.params;
@@ -1459,8 +1459,12 @@ router.put(
         return res.status(400).json({ success: false, message: academicRecordUpdate.error });
       }
 
+      const studentFilter = buildStudentDepartmentFilter(req.user, { institutionId });
+      if (!studentFilter) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      }
       const student = await Student.findOne(
-        { institutionId },
+        studentFilter,
         { _id: 1, institutionId: 1 }
       ).lean();
       if (!student) {

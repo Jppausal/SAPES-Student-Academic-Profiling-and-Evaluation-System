@@ -24,6 +24,7 @@ import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { EvaluationTarget, FacultyPage } from './types';
 import { DEPARTMENT_PROGRAMS } from './lib/academicPrograms';
 import sapesBackground from './assets/branding/sapesbg.png';
+import { useWorkspaceNotifications } from './hooks/useWorkspaceNotifications';
 
 type AuthView = 'landing' | 'login' | 'forgot-password' | 'dashboard';
 type StudentTab = 'dashboard' | 'records' | 'profile' | 'audit';
@@ -62,6 +63,12 @@ const AppContent: React.FC = () => {
   const [studentNotificationsOpen, setStudentNotificationsOpen] = useState(false);
   const [facultyNotificationsOpen, setFacultyNotificationsOpen] = useState(false);
   const [evaluationTarget, setEvaluationTarget] = useState<EvaluationTarget | null>(null);
+  const {
+    notifications: workspaceNotifications,
+    unreadCount: unreadNotificationsCount,
+    notificationError,
+    markAllRead: markWorkspaceNotificationsRead,
+  } = useWorkspaceNotifications(currentUser?.id, currentUser?.role);
 
   useEffect(() => {
     if (!sessionReady) return;
@@ -153,11 +160,21 @@ const AppContent: React.FC = () => {
         studentActiveTab={currentUser?.role === 'student' ? studentActiveTab : undefined}
         onStudentNavigate={currentUser?.role === 'student' ? setStudentActiveTab : undefined}
         onStudentNotificationsToggle={currentUser?.role === 'student'
-          ? () => setStudentNotificationsOpen((open) => !open)
+          ? () => {
+            if (!studentNotificationsOpen) markWorkspaceNotificationsRead();
+            setStudentNotificationsOpen(!studentNotificationsOpen);
+          }
           : undefined}
+        studentNotificationsOpen={studentNotificationsOpen}
+        unreadNotificationsCount={unreadNotificationsCount}
+        activityNotifications={workspaceNotifications}
+        notificationError={notificationError}
         facultyNotificationsOpen={facultyNotificationsOpen}
         onFacultyNotificationsToggle={currentUser?.role === 'faculty'
-          ? () => setFacultyNotificationsOpen((open) => !open)
+          ? () => {
+            if (!facultyNotificationsOpen) markWorkspaceNotificationsRead();
+            setFacultyNotificationsOpen(!facultyNotificationsOpen);
+          }
           : undefined}
         onStudentSearch={(query) => {
           setStudentSearchQuery(query);
@@ -180,6 +197,8 @@ const AppContent: React.FC = () => {
             onActiveTabChange={setStudentActiveTab}
             notificationsOpen={studentNotificationsOpen}
             onNotificationsOpenChange={setStudentNotificationsOpen}
+            activityNotifications={workspaceNotifications}
+            notificationError={notificationError}
           />
         )}
         {currentUser?.role === 'faculty' && (
