@@ -5,6 +5,7 @@ const Student = require('../models/Student');
 const authenticateToken = require('../middleware/authMiddleware');
 const authorizeRoles = require('../middleware/roleMiddleware');
 const { authorizePermission } = require('../middleware/permissionMiddleware');
+const { escapeRegex } = require('../utils/inputSecurity');
 
 const router = express.Router();
 const MAX_LIMIT = 100;
@@ -43,6 +44,10 @@ const CATEGORY_ACTIONS = {
     'USER_LOGOUT',
     'LOGIN_RATE_LIMITED',
     'TRANSACTION_RATE_LIMITED',
+    'INJECTION_ATTEMPT_BLOCKED',
+    'EMERGENCY_BACKUP_CREATED',
+    'DATABASE_BACKUP_EXPORTED',
+    'DATABASE_BACKUP_RESTORED',
     'PASSWORD_CHANGED',
     'PASSWORD_RESET'
   ],
@@ -171,6 +176,42 @@ function formatHumanReadableActivity(log, currentUser) {
       const ipPart = details.ip ? ` from IP ${details.ip}` : '';
       const dur = details.lockoutDurationSeconds ? `${Math.round(details.lockoutDurationSeconds / 60)} minutes` : '2 minutes';
       description = `Login was temporarily locked for ${dur}${ipPart} due to excessive failed attempts.`;
+      break;
+    }
+    case 'INJECTION_ATTEMPT_BLOCKED': {
+      category = 'Security';
+      isSecuritySensitive = true;
+      title = 'Injection Attack Blocked';
+      const op = details.offendingKey ? ` (${details.offendingKey})` : '';
+      const ep = details.endpoint ? ` on ${details.endpoint}` : '';
+      const ipPart = details.ip ? ` from IP ${details.ip}` : '';
+      description = `Security filter blocked a suspicious query/operator injection attempt${op}${ep}${ipPart}.`;
+      break;
+    }
+    case 'EMERGENCY_BACKUP_CREATED': {
+      category = 'Security';
+      isSecuritySensitive = true;
+      title = 'Emergency Database Backup Created';
+      const filePart = details.filename ? ` (${details.filename})` : '';
+      const reasonPart = details.reason ? ` Trigger: ${details.reason}.` : '';
+      description = `Automatic database export snapshot was created${filePart}.${reasonPart}`;
+      break;
+    }
+    case 'DATABASE_BACKUP_EXPORTED': {
+      category = 'Security';
+      isSecuritySensitive = true;
+      title = 'Database Backup Exported';
+      const filePart = details.filename ? ` (${details.filename})` : '';
+      const encLabel = details.encrypted ? ' [AES-256 Encrypted]' : '';
+      description = `${actorLabel} exported a full database backup snapshot${filePart}${encLabel}.`;
+      break;
+    }
+    case 'DATABASE_BACKUP_RESTORED': {
+      category = 'Security';
+      isSecuritySensitive = true;
+      title = 'Database Restored from Backup';
+      const safetyPart = details.preRestoreBackup ? ` Safety pre-restore backup: ${details.preRestoreBackup}.` : '';
+      description = `${actorLabel} restored the database from a verified backup snapshot.${safetyPart}`;
       break;
     }
     case 'TRANSACTION_RATE_LIMITED': {
@@ -766,7 +807,7 @@ router.get(
       }
 
       if (search !== undefined && typeof search === 'string' && search.trim()) {
-        const safeSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const safeSearch = escapeRegex(search);
         const searchRegex = new RegExp(safeSearch, 'i');
         filter.$or = [
           { action: searchRegex },

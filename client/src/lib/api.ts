@@ -1503,3 +1503,111 @@ export async function renewRecordLock(
     body: JSON.stringify({ resourceType, resourceId, lockToken, durationSeconds })
   });
 }
+
+export interface BackupSnapshotMetadata {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  trigger: string;
+  reason?: string;
+  encrypted?: boolean;
+  checksum?: string;
+  collectionCounts?: Record<string, number>;
+}
+
+export interface BackupOverviewResponse {
+  backups: BackupSnapshotMetadata[];
+  securitySummary: {
+    blockedInjectionCount: number;
+    recentSecurityEvents: ApiAuditLog[];
+  };
+}
+
+export async function fetchBackupOverview(): Promise<BackupOverviewResponse> {
+  const response = await request<{ success: true; data: BackupOverviewResponse }>('/api/backups');
+  return response.data;
+}
+
+export async function exportDatabaseBackup(options?: {
+  passphrase?: string;
+  saveLocalCopy?: boolean;
+  reason?: string;
+}): Promise<{ filename: string; snapshot: Record<string, unknown> }> {
+  const response = await request<{
+    success: true;
+    data: { filename: string; snapshot: Record<string, unknown> };
+  }>('/api/backups/exports', {
+    method: 'POST',
+    body: JSON.stringify(options || {}),
+  });
+  return response.data;
+}
+
+export async function downloadSavedBackupFile(filename: string): Promise<string> {
+  const token = localStorage.getItem('sapes_jwt');
+  const response = await fetch(`${apiBaseUrl}/api/backups/${encodeURIComponent(filename)}/download`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!response.ok) {
+    throw new Error('Unable to download backup file.');
+  }
+  return response.text();
+}
+
+export async function verifyDatabaseBackup(
+  snapshot: Record<string, unknown>,
+  passphrase = ''
+): Promise<{
+  valid: boolean;
+  encrypted: boolean;
+  createdAt: string;
+  trigger: string;
+  database: string;
+  checksum: string;
+  collectionCounts: Record<string, number>;
+  totalRecords: number;
+}> {
+  const response = await request<{
+    success: true;
+    data: {
+      valid: boolean;
+      encrypted: boolean;
+      createdAt: string;
+      trigger: string;
+      database: string;
+      checksum: string;
+      collectionCounts: Record<string, number>;
+      totalRecords: number;
+    };
+  }>('/api/backups/verifications', {
+    method: 'POST',
+    body: JSON.stringify({ snapshot, passphrase }),
+  });
+  return response.data;
+}
+
+export async function restoreDatabaseBackup(
+  snapshot: Record<string, unknown>,
+  passphrase = ''
+): Promise<{
+  success: boolean;
+  restoredCounts: Record<string, number>;
+  preRestoreBackup: string | null;
+  checksum: string;
+}> {
+  const response = await request<{
+    success: true;
+    data: {
+      success: boolean;
+      restoredCounts: Record<string, number>;
+      preRestoreBackup: string | null;
+      checksum: string;
+    };
+  }>('/api/backups/restores', {
+    method: 'POST',
+    body: JSON.stringify({ snapshot, passphrase }),
+  });
+  return response.data;
+}

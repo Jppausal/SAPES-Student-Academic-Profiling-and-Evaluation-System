@@ -15,11 +15,12 @@ async function recordAuditLog({
   details = {}
 }) {
   try {
-    if (!userId || !userRole || !action) {
+    if (!userRole || !action) {
       return null;
     }
 
-    const resolvedModel = userModel || getAccountModelName(userRole);
+    const isSystemActor = userRole === 'system';
+    const resolvedModel = isSystemActor ? 'System' : (userModel || getAccountModelName(userRole));
     if (!resolvedModel) {
       return null;
     }
@@ -27,7 +28,7 @@ async function recordAuditLog({
     const safeUserId = mongoose.isValidObjectId(userId) ? userId : null;
     const safeTargetId = mongoose.isValidObjectId(targetId) ? targetId : safeUserId;
 
-    if (!safeUserId) {
+    if (!isSystemActor && !safeUserId) {
       return null;
     }
 

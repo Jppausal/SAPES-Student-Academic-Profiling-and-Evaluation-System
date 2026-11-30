@@ -31,6 +31,15 @@ export function verifyExportAuthorization(options: ExportOptions = {}) {
   }
 }
 
+export function sanitizeSpreadsheetCell(value: string | number | null | undefined): string | number {
+  if (typeof value === 'number') return value;
+  const str = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 export function getFormattedStudentRow(student: InstitutionalStudentSummary) {
   const name = [
     student.personalInformation?.lastName,
@@ -182,12 +191,8 @@ export function exportStudentsToCSV(students: InstitutionalStudentSummary[], opt
     .map((row) =>
       row
         .map((cell) => {
-          let str = String(cell ?? '');
-          // CSV formula injection protection: if string starts with =, +, -, @, \t, \r, and isn't a pure number
-          if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
-            str = `'${str}`;
-          }
-          return `"${str.replace(/"/g, '""')}"`;
+          const safe = String(sanitizeSpreadsheetCell(cell));
+          return `"${safe.replace(/"/g, '""')}"`;
         })
         .join(',')
     )
@@ -290,8 +295,9 @@ export function exportStudentsToExcel(students: InstitutionalStudentSummary[], o
 
   const workbook = XLSX.utils.book_new();
 
-  // Sheet 1: Masterlist
-  const worksheet = XLSX.utils.aoa_to_sheet(dataRows);
+  // Sheet 1: Masterlist (sanitized against spreadsheet formula injection)
+  const sanitizedDataRows = dataRows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell)));
+  const worksheet = XLSX.utils.aoa_to_sheet(sanitizedDataRows);
   worksheet['!cols'] = [
     { wch: 16 }, // ID
     { wch: 28 }, // Name
