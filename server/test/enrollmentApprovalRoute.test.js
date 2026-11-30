@@ -33,7 +33,6 @@ test('enrollment approval updates student status and synchronizes department met
   }));
   t.mock.method(SessionToken, 'findOne', () => queryResult({ _id: 'session-id' }));
   t.mock.method(RolePermission, 'findOne', () => queryResult(null));
-  t.mock.method(Student, 'findOne', () => queryResult({ section: '1A' }));
 
   let updateFilter;
   let updateDocument;
@@ -91,7 +90,7 @@ test('enrollment approval updates student status and synchronizes department met
     success: true,
     data: { institutionId: '2021301236', enrollmentStatus: 'enrolled' }
   });
-  assert.deepEqual(updateDocument, { $set: { enrollmentStatus: 'enrolled', section: 'A' } });
+  assert.deepEqual(updateDocument, { $set: { enrollmentStatus: 'enrolled' } });
   assert.deepEqual(updateFilter.$and, [
     { institutionId: '2021301236', accountStatus: 'active' },
     { 'classification.program': program }

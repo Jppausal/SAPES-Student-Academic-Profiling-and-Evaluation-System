@@ -3108,9 +3108,3 @@
     transition: none;
   }
 }
-
-.student-clarification-note { margin-top: 1rem; padding: 0.75rem; border: 1px solid #e2e8f0; border-radius: 0.5rem; background: #f8fafc; }
-.student-clarification-label { display: block; font-size: 0.8rem; font-weight: 600; color: #334155; margin-bottom: 0.4rem; }
-.student-clarification-textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 0.375rem; padding: 0.5rem; font-size: 0.85rem; resize: vertical; }
-.student-clarification-submit { margin-top: 0.5rem; padding: 0.4rem 0.9rem; background: #2563eb; color: #fff; border: none; border-radius: 0.375rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
-.student-clarification-submit:disabled { opacity: 0.5; cursor: not-allowed; }

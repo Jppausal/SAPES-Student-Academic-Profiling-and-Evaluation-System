@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const AdminUser = require('../models/AdminUser');
 const FacultyUser = require('../models/FacultyUser');
 const Student = require('../models/Student');
+const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const RolePermission = require('../models/RolePermission');
 const AuditLog = require('../models/AuditLog');
@@ -47,15 +48,32 @@ async function fixture(t) {
     personalInformation: { firstName: 'Alex', middleName: 'Keep', lastName: 'Rivera', suffix: 'Jr.' },
     save: async () => {}
   };
+  const duplicateStudentId = '2401109999';
+  const duplicateStudent = {
+    _id: '507f1f77bcf86cd799439013',
+    username: duplicateStudentId,
+    institutionId: duplicateStudentId,
+    role: 'student'
+  };
   const accounts = [admin, faculty, student];
-  for (const [role, Model] of Object.entries({ admin: AdminUser, faculty: FacultyUser, student: Student })) {
+  for (const [role, Model] of Object.entries({
+    admin: AdminUser,
+    faculty: FacultyUser,
+    student: Student,
+    superadmin: SuperAdminUser
+  })) {
     t.mock.method(Model, 'findById', id => query(
       accounts.find(account => account.role === role && account._id === String(id)) || null
     ));
+    if (role !== 'student') t.mock.method(Model, 'findOne', () => query(null));
   }
-  t.mock.method(Student, 'findOne', filter => query(
-    filter.institutionId === student.institutionId ? student : null
-  ));
+  t.mock.method(Student, 'findOne', filter => {
+    if (filter.institutionId === student.institutionId) return query(student);
+    if (filter.$or?.some(condition => Object.values(condition).includes(duplicateStudentId))) {
+      return query(duplicateStudent);
+    }
+    return query(null);
+  });
   t.mock.method(SessionToken, 'findOne', () => query({ _id: 'session' }));
   const revokedSessions = t.mock.method(SessionToken, 'updateMany', async () => ({}));
   t.mock.method(RolePermission, 'findOne', () => query(null));
@@ -108,4 +126,51 @@ test('admin student profile changes update the account/profile document in stude
   assert.equal(student.personalInformation.suffix, 'III');
   assert.equal(Object.hasOwn(student, 'userId'), false);
   assert.equal(audits[0].action, 'UPDATE_STUDENT_PROFILE');
+});
+
+test('admin can change a student ID and the linked username and institutional email stay synchronized', async t => {
+  const { student, put } = await fixture(t);
+  const newStudentId = '2401105814';
+  const response = await put(`/users/${student._id}?role=student`, {
+    username: newStudentId,
+    studentNumber: newStudentId,
+    email: `${newStudentId}@student.buksu.edu.ph`
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(student.institutionId, newStudentId);
+  assert.equal(student.username, newStudentId);
+  assert.equal(student.email, `${newStudentId}@student.buksu.edu.ph`);
+  assert.equal(student.contactInformation.institutionalEmail, student.email);
+  const { user } = (await response.json()).data;
+  assert.equal(user.studentNumber, newStudentId);
+  assert.equal(user.username, newStudentId);
+  assert.equal(user.email, student.email);
+});
+
+test('admin student ID updates reject IDs that are not 10 digits', async t => {
+  const { student, put } = await fixture(t);
+  const response = await put(`/users/${student._id}?role=student`, {
+    username: '12345',
+    studentNumber: '12345',
+    email: '12345@student.buksu.edu.ph'
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal(student.institutionId, '9900000101');
+  assert.equal(student.username, '9900000101');
+});
+
+test('admin student ID updates reject an ID already assigned to another student', async t => {
+  const { student, put } = await fixture(t);
+  const duplicateStudentId = '2401109999';
+  const response = await put(`/users/${student._id}?role=student`, {
+    username: duplicateStudentId,
+    studentNumber: duplicateStudentId,
+    email: `${duplicateStudentId}@student.buksu.edu.ph`
+  });
+
+  assert.equal(response.status, 409);
+  assert.equal(student.institutionId, '9900000101');
+  assert.equal(student.username, '9900000101');
 });

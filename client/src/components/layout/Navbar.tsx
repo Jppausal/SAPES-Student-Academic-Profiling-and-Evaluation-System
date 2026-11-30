@@ -330,7 +330,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Bell className="h-4 w-4" aria-hidden="true" />
               {unreadNotificationsCount > 0 && (
-                <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 shadow-sm" />
+                <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-brand-900" />
               )}
             </button>
           )}
@@ -346,7 +346,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
                 {unreadNotificationsCount > 0 && (
-                  <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 shadow-sm" />
+                  <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-brand-900" />
                 )}
               </button>
               {facultyNotificationsOpen && (
@@ -457,13 +457,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <input
                     ref={studentSearchInput}
                     value={studentSearchQuery}
-                    onChange={(event) => {
-                      setStudentSearchQuery(event.target.value);
-                      setStudentSuggestions([]);
-                      setActiveSuggestionIndex(-1);
-                      setSuggestionsError('');
-                      setSuggestionsOpen(Boolean(event.target.value.trim()));
-                    }}
+                    onChange={(event) => setStudentSearchQuery(event.target.value)}
                     onFocus={() => { if (studentSearchQuery.trim()) setSuggestionsOpen(true); }}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
@@ -475,16 +469,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                       } else if (event.key === 'ArrowUp' && studentSuggestions.length) {
                         event.preventDefault();
                         setActiveSuggestionIndex((index) => Math.max(index - 1, 0));
-                      } else if (event.key === 'Enter') {
-                        event.preventDefault();
-                        const selectedIndex = activeSuggestionIndex >= 0 && activeSuggestionIndex < studentSuggestions.length
+                      } else if (event.key === 'Enter' && suggestionsOpen) {
+                        const selectedIndex = activeSuggestionIndex >= 0
                           ? activeSuggestionIndex
                           : studentSuggestions.length === 1 ? 0 : -1;
                         if (selectedIndex >= 0) {
+                          event.preventDefault();
                           selectStudent(studentSuggestions[selectedIndex]);
-                        } else if (studentSearchQuery.trim()) {
-                          onStudentSearch(studentSearchQuery.trim());
-                          closeStudentSearch();
                         }
                       }
                     }}
