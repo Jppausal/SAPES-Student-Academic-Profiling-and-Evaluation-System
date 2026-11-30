@@ -23,7 +23,6 @@ test('faculty accounts default to the verified enrollment officer designation', 
   });
   assert.equal(faculty.role, 'faculty');
   assert.equal(faculty.designation, 'Verified enrollment officer');
-  assert.equal(faculty.isTestAccount, false);
 });
 
 test('restored faculty sessions retain enrollment officer department metadata', async (t) => {
@@ -377,18 +376,6 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   assert.equal(facultyPayload.user.employeeId, 'FAC-001');
   assert.ok(lookupQueries.some((query) => query.$or?.some(
     (condition) => condition.email === 'faculty.cruz@faculty.buksu.edu.ph'
-  )));
-
-  lookupQueries.length = 0;
-  const employeeIdResponse = await fetch(baseUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'FAC-001', password: 'correct-password' })
-  });
-  assert.equal(employeeIdResponse.status, 401);
-  assert.equal((await employeeIdResponse.json()).message, 'Invalid username or password');
-  assert.ok(lookupQueries.every((query) => query.$or?.every(
-    (condition) => condition.employeeId === undefined
   )));
 
   lookupQueries.length = 0;

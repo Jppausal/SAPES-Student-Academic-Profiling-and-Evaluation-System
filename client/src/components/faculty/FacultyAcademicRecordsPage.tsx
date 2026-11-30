@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BookOpen, CalendarDays, CarFront, Check, ChevronDown, CircuitBoard, Clapperboard, Download, GraduationCap, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2, UsersRound, Utensils, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { jsPDF } from 'jspdf';
@@ -44,14 +44,6 @@ const yearOptions = [
   { value: '4', label: '4th year' },
 ];
 
-type SectionLabel = 'A' | 'B' | 'C' | 'D';
-const normalizeSectionLabel = (value?: string): SectionLabel | '' => {
-  const section = value?.trim().toUpperCase() || '';
-  const legacyMatch = section.match(/(?:^|[-\s])\d+([A-D])$/);
-  const label = legacyMatch?.[1] || section;
-  return label === 'A' || label === 'B' || label === 'C' || label === 'D' ? label : '';
-};
-
 const statusLabel = (student: FacultyRosterStudent) => student.isOnProbation
   ? 'Probationary'
   : student.currentStatus.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -80,7 +72,6 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const [enrollmentMessage, setEnrollmentMessage] = useState('');
   const [error, setError] = useState('');
   const [manualSearchActive, setManualSearchActive] = useState(false);
-  const [studentSelectionSource, setStudentSelectionSource] = useState<'filter' | 'search' | null>(null);
 
   useEffect(() => {
     if (!selectedProgram) {
@@ -109,17 +100,17 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const availableSections = useMemo(() => [...new Set(
     roster
       .filter((student) => String(student.yearLevel || '') === selectedYear)
-      .map((student) => normalizeSectionLabel(student.section))
-      .filter((section): section is SectionLabel => Boolean(section))
+      .map((student) => student.section)
+      .filter((section) => section && section !== 'Unassigned')
   )].sort(), [roster, selectedYear]);
 
   const visibleStudents = roster.filter((student) => (
     String(student.yearLevel || '') === selectedYear &&
-    normalizeSectionLabel(student.section) === selectedSection
+    student.section === selectedSection
   ));
 
   const confirmedStudents = roster.filter((student) => (
-    student.yearLevel === Number(selectedYear) && normalizeSectionLabel(student.section) === selectedSection
+    student.yearLevel === Number(selectedYear) && student.section === selectedSection
   ));
 
   const toggleProgram = (program: string) => {
@@ -141,7 +132,6 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
     setLoadingStudent(true);
     setError('');
     setEnrollmentMessage('');
-    setStudentSelectionSource('filter');
     try {
       setStudentWorkspace(await fetchFacultyStudentWorkspace(student.institutionId));
       setStep('student');
@@ -152,48 +142,10 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
     }
   };
 
-  const openSearchedStudent = async (institutionId: string) => {
-    setManualSearchActive(true);
-    setStudentSelectionSource('search');
-    setStudentWorkspace(null);
-    setStep('student');
-    setLoadingStudent(true);
-    setError('');
-    setEnrollmentMessage('');
-    try {
-      setStudentWorkspace(await fetchFacultyStudentWorkspace(institutionId));
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Unable to load this student record.');
-    } finally {
-      setLoadingStudent(false);
-    }
-  };
-
-  const handleManualSearchChange = useCallback((hasReport: boolean) => {
-    if (!hasReport && manualSearchActive) {
-      setStudentWorkspace(null);
-      setStudentSelectionSource(null);
-      setStep('courses');
-    }
-    setManualSearchActive(hasReport);
-  }, [manualSearchActive]);
-
   const selectedCourseLabel = TECHNOLOGY_PROGRAMS.find((program) => program.value === selectedProgram)?.label || selectedProgram;
   const studentName = studentWorkspace
     ? `${studentWorkspace.student.personalInformation.firstName || ''} ${studentWorkspace.student.personalInformation.lastName || ''}`.trim()
     : '';
-  const studentProgramLabel = studentSelectionSource === 'filter' && selectedProgram
-    ? selectedCourseLabel
-    : studentWorkspace?.student.classification.program || studentWorkspace?.student.enrollmentInformation.course || 'Program not recorded';
-  const studentYearLevel = studentSelectionSource === 'filter' && selectedYear
-    ? selectedYear
-    : String(studentWorkspace?.student.yearLevel || studentWorkspace?.student.enrollmentInformation.yearLevel || '');
-  const studentYearLabel = yearOptions.find((year) => year.value === studentYearLevel)?.label
-    || (studentYearLevel ? `Year ${studentYearLevel}` : 'Year not recorded');
-  const studentSectionLabel = studentSelectionSource === 'filter' && selectedSection
-    || normalizeSectionLabel(studentWorkspace?.student.section)
-    || studentWorkspace?.student.section
-    || 'Not recorded';
   const latestRecord = studentWorkspace?.academicRecords[0];
   const latestFallbackGwas = resolvePeriodGwas(latestRecord);
   const reportedLatestPeriod = studentWorkspace?.latestAcademicPeriod;
@@ -207,7 +159,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const historicalOverallGwa = studentWorkspace?.overallGwa ?? historicalFallbackGwas.overallGwa;
   const academicSubjects = studentWorkspace?.academicRecords.flatMap((record) => record.subjects) || [];
   const totalUnits = academicSubjects.reduce((total, subject) => total + Number(subject.units || 0), 0);
-  const completedSubjects = academicSubjects.filter((subject) => (subject.status || '').toLowerCase() === 'completed').length;
+  const completedSubjects = academicSubjects.filter((subject) => subject.status.toLowerCase() === 'completed').length;
 
   const startEditingRecord = (record: AcademicTermRecord) => {
     setEditingRecord({
@@ -288,7 +240,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
     addLine('SAPES - Student Academic Record', 16, true);
     addLine(studentName || studentWorkspace.student.institutionId, 12, true);
     addLine(`Student ID: ${studentWorkspace.student.institutionId}`);
-    addLine(`Program: ${studentProgramLabel} - ${studentYearLabel} - Section ${studentSectionLabel}`);
+    addLine(`Program: ${selectedCourseLabel} - ${yearOptions.find((year) => year.value === selectedYear)?.label || 'Year not recorded'} - Section ${selectedSection}`);
     cursorY += 4;
     addLine('Summary', 12, true);
     addLine(`Total units: ${totalUnits}`);
@@ -372,12 +324,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
 
   return (
     <div className="space-y-6">
-      <BackendStudentSearch
-        displayMode="records"
-        showReport={false}
-        onReportChange={handleManualSearchChange}
-        onStudentSelect={(institutionId) => { void openSearchedStudent(institutionId); }}
-      />
+      <BackendStudentSearch key={`quick-search-${step}`} displayMode="records" onReportChange={setManualSearchActive} />
       {!manualSearchActive && step === 'courses' && <section aria-labelledby="records-programs-heading" className={fixedProgram ? '' : 'space-y-3'}>
         {!fixedProgram && <div>
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">College of Technologies</p>
@@ -472,7 +419,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
         </section>
       )}
 
-      {step === 'student' && studentWorkspace && (
+      {!manualSearchActive && step === 'student' && studentWorkspace && (
         <section className="space-y-5">
           <div className="flex flex-col justify-between gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6">
             <StudentProfilePhoto
@@ -488,8 +435,8 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
                   {studentWorkspace.student.academicStatus.isOnProbation ? 'Probationary' : 'Regular'}
                 </span>
               </div>
-              <p className="mt-2 text-sm text-slate-600">{studentProgramLabel}</p>
-              <p className="mt-1 text-xs text-slate-500">{studentYearLabel} · Section {studentSectionLabel}</p>
+              <p className="mt-2 text-sm text-slate-600">{selectedCourseLabel}</p>
+              <p className="mt-1 text-xs text-slate-500">{yearOptions.find((year) => year.value === selectedYear)?.label} · Section {selectedSection}</p>
             </div>
             <div className="flex flex-col items-start gap-3 sm:items-end lg:ml-auto">
               <div className="min-w-56 rounded-lg bg-brand-700 px-4 py-3 text-white"><p className="text-[10px] font-semibold uppercase tracking-wider text-brand-200">Latest period</p><div className="mt-1 grid grid-cols-2 gap-4"><div><span className="text-[10px] text-brand-200">Overall</span><p className="text-xl font-black">{formatAcademicGwa(latestAcademicPeriod?.overallGwa)}</p></div><div><span className="text-[10px] text-brand-200">Major</span><p className="text-xl font-black">{formatAcademicGwa(latestAcademicPeriod?.majorSubjectGwa)}</p></div></div>{latestAcademicPeriod && <p className="mt-1 text-[10px] text-brand-100">{latestAcademicPeriod.academicYear} · {latestAcademicPeriod.semester}</p>}<p className="mt-2 border-t border-white/15 pt-2 text-[10px] text-brand-200">Cumulative · Overall {formatAcademicGwa(historicalOverallGwa)} · Major {formatAcademicGwa(studentWorkspace.majorSubjectGwa)}</p></div>
@@ -507,78 +454,32 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
                   <h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3>
                   <div className="flex items-center gap-3">
                     <span className="text-[10px] font-semibold text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(displayedTerm).overallGwa)} · Major {formatAcademicGwa(resolvePeriodGwas(displayedTerm).majorSubjectGwa)}</span>
-                    {!isEditing && !editingRecord && <button type="button" onClick={() => startEditingRecord(term)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-brand-800 shadow-sm hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
+                    {!isEditing && !editingRecord && <button type="button" onClick={() => startEditingRecord(term)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-brand-800 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
                     </button>}
                   </div>
                 </div>
-                <div className="student-table-scroll" tabIndex={0} role="region" aria-label={`${term.academicYear}, ${term.semester} grade ledger, scroll horizontally to see all columns`}>
-                  <table className={`student-grade-table ${isEditing ? 'min-w-[900px]' : ''}`}>
-                    <caption className="sr-only">Grades for {term.academicYear}, {term.semester}</caption>
-                    <thead><tr>
-                      <th scope="col">Code</th>
-                      <th scope="col">Subject</th>
-                      <th scope="col" className="student-col-center">Units</th>
-                      <th scope="col">Type</th>
-                      <th scope="col" className="student-col-center">Grade</th>
-                      <th scope="col">Status</th>
-                    </tr></thead>
-                    <tbody>{displayedTerm.subjects.map((subject, index) => {
-                      const statusLabel = formatStatusLabel(subject.status);
-                      const normalizedStatus = (subject.status || '').trim().toLowerCase();
-                      const statusClass = normalizedStatus === 'completed'
-                        ? 'student-status-passed'
-                        : /(failed|drop|incomplete)/i.test(normalizedStatus)
-                          ? 'student-status-risk'
-                          : /(progress|ongoing|inc)/i.test(normalizedStatus)
-                            ? 'student-status-pending'
-                            : 'student-status-neutral';
-
-                      return (
-                        <tr key={`${subject.subjectCode}-${index}`}>
-                          {isEditing ? <>
-                            <th scope="row" className="student-code-cell">{subject.subjectCode}</th>
-                            <td className="student-subject-cell">{subject.subjectName}</td>
-                            <td className="student-col-center student-units-cell">{subject.units}</td>
-                            <td>
-                              <span className={`student-type-pill ${subject.isMajor ? 'student-badge-major' : 'student-badge-nonmajor'}`}>
-                                {subject.isMajor ? 'Major' : 'Non-major'}
-                              </span>
-                            </td>
-                            <td className="student-col-center"><input aria-label="Grade" required type="number" min="0" max="5" step="0.01" value={normalizedStatus === 'incomplete' ? '' : subject.grade} onChange={(event) => updateEditingSubject(index, 'grade', event.currentTarget.value === '' ? 0 : Number(event.currentTarget.value))} className="w-16 rounded border border-slate-200 px-2 py-1.5 text-center" disabled={normalizedStatus === 'incomplete'} /></td>
-                            <td><select aria-label="Status" required value={subject.status || ''} onChange={(event) => {
-  const newStatus = event.target.value;
-  updateEditingSubject(index, 'status', newStatus);
-  if (newStatus.trim().toLowerCase() === 'incomplete') {
-    updateEditingSubject(index, 'grade', 0);
-  }
-}} className="w-28 rounded border border-slate-200 px-2 py-1.5">
-  <option value="">Not recorded</option>
-  <option value="completed">Completed</option>
-  <option value="incomplete">Incomplete</option>
-</select></td>
-                          </> : <>
-                            <th scope="row" className="student-code-cell">{subject.subjectCode}</th>
-                            <td className="student-subject-cell">{subject.subjectName}</td>
-                            <td className="student-col-center student-units-cell">{subject.units}</td>
-                            <td>
-                              <span className={`student-type-pill ${subject.isMajor ? 'student-badge-major' : 'student-badge-nonmajor'}`}>
-                                {subject.isMajor ? 'Major' : 'Non-major'}
-                              </span>
-                            </td>
-                            <td className="student-col-center">
-                              <span className="student-grade-pill">{subject.grade.toFixed(2)}</span>
-                            </td>
-                            <td>
-                              <span className={`student-status ${statusClass}`}>
-                                {normalizedStatus === 'completed' && <Check className="student-status-icon" aria-hidden="true" />}
-                                {statusLabel}
-                              </span>
-                            </td>
-                          </>}
-                        </tr>
-                      );
-                    })}</tbody>
+                <div className="student-table-scroll overflow-x-auto"><table className={`student-grade-table w-full ${isEditing ? 'min-w-[900px]' : 'min-w-[560px]'} text-left text-xs`}>
+                  <thead className="border-y border-slate-200 text-[10px] uppercase text-slate-500"><tr>
+                    <th className="px-3 py-2">Code</th><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Status</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-100">{displayedTerm.subjects.map((subject, index) => <tr key={`${subject.subjectCode}-${index}`}>
+                    {isEditing ? <>
+                      <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
+                      <td className="px-3 py-2">{subject.subjectName}</td>
+                      <td className="px-3 py-2">{subject.units}</td>
+                      <td className="px-2 py-1.5"><input aria-label="Grade" required type="number" min="0" max="5" step="0.01" value={subject.grade} onChange={(event) => updateEditingSubject(index, 'grade', event.currentTarget.value === '' ? 0 : Number(event.currentTarget.value))} className="w-16 rounded border border-slate-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
+                      <td className="px-2 py-1.5"><input aria-label="Status" required maxLength={50} value={subject.status} onChange={(event) => updateEditingSubject(index, 'status', event.target.value)} className="w-28 rounded border border-slate-200 px-2 py-1.5" /></td>
+                    </> : <>
+                      <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
+                      <td className="px-3 py-2">{subject.subjectName}</td>
+                      <td className="px-3 py-2">{subject.units}</td>
+                      <td className="px-3 py-2 font-semibold">{subject.grade.toFixed(2)}</td>
+                      <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
+                      <td className="px-3 py-2">{formatStatusLabel(subject.status)}</td>
+                    </>}
+                  </tr>)}</tbody>
                 </table></div>
                 {isEditing && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-3">
                   <div className="flex gap-2">
@@ -611,7 +512,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
             </button>
           </div>
 
-          {canApproveEnrollment && studentSelectionSource === 'filter' && <div className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          {canApproveEnrollment && <div className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
             {enrollmentMessage && <p role="status" className="text-sm font-medium text-emerald-700">{enrollmentMessage}</p>}
             <button
               type="button"

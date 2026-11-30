@@ -45,11 +45,12 @@ export const AdminPortal: React.FC = () => {
 
   // User search
   const [userSearch, setUserSearch] = useState('');
+  const [selectedAccountType, setSelectedAccountType] = useState<'student' | 'faculty'>('student');
   const operationalUsers = users.filter((u) => u.role === 'student' || u.role === 'faculty');
   const studentUsers = operationalUsers.filter((u) => u.role === 'student');
   const facultyUsers = operationalUsers.filter((u) => u.role === 'faculty');
-  const [selectedAccountType, setSelectedAccountType] = useState<'student' | 'faculty'>('student');
   const accountTypeUsers = selectedAccountType === 'student' ? studentUsers : facultyUsers;
+  const accountTypeLabel = selectedAccountType === 'student' ? 'Student' : 'Faculty';
   const filteredUsers = accountTypeUsers.filter((u) => {
     const q = userSearch.toLowerCase();
     return (
@@ -59,7 +60,6 @@ export const AdminPortal: React.FC = () => {
       (u.email || '').toLowerCase().includes(q)
     );
   });
-  const accountTypeLabel = selectedAccountType === 'student' ? 'Student' : 'Faculty';
 
   const handleUserStatus = async (userId: string, role: UserRole, active: boolean) => {
     setStatusLoadingId(userId);
@@ -168,65 +168,60 @@ export const AdminPortal: React.FC = () => {
       {/* TAB 1: USERS & ACCESS CONTROL */}
       {activeTab === 'settings' && <AdminSettings scope="admin" />}
       {activeTab === 'users' && (
-        <div
-          id="admin-accounts-panel"
-          className="admin-page-stack"
-          role="tabpanel"
-          aria-labelledby={`admin-${selectedAccountType}-accounts-tab`}
-        >
-        <div className="admin-tabs" role="tablist" aria-label="Account type">
-          <button
-            id="admin-student-accounts-tab"
-            type="button"
-            role="tab"
-            aria-selected={selectedAccountType === 'student'}
-            aria-controls="admin-accounts-panel"
-            className={`admin-tab ${selectedAccountType === 'student' ? 'is-active' : ''}`}
-            onClick={() => setSelectedAccountType('student')}
-          >
-            <GraduationCap aria-hidden="true" />
-            <span>Students</span>
-            <span className="admin-count">{studentUsers.length}</span>
-          </button>
-          <button
-            id="admin-faculty-accounts-tab"
-            type="button"
-            role="tab"
-            aria-selected={selectedAccountType === 'faculty'}
-            aria-controls="admin-accounts-panel"
-            className={`admin-tab ${selectedAccountType === 'faculty' ? 'is-active' : ''}`}
-            onClick={() => setSelectedAccountType('faculty')}
-          >
-            <Users aria-hidden="true" />
-            <span>Faculty</span>
-            <span className="admin-count">{facultyUsers.length}</span>
-          </button>
-        </div>
+        <div className="admin-page-stack">
           {userActionError && (
             <p role="alert" className="admin-alert admin-alert-error">
               {userActionError}
             </p>
           )}
-        <section className="admin-panel admin-toolbar" aria-label={`${accountTypeLabel} account search`}>
+          <div className="admin-tabs" role="group" aria-label="Filter accounts by type">
+            <button
+              type="button"
+              aria-pressed={selectedAccountType === 'student'}
+              className={`admin-tab ${selectedAccountType === 'student' ? 'is-active' : ''}`}
+              onClick={() => setSelectedAccountType('student')}
+            >
+              <GraduationCap aria-hidden="true" />
+              <span>Students</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                {studentUsers.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={selectedAccountType === 'faculty'}
+              className={`admin-tab ${selectedAccountType === 'faculty' ? 'is-active' : ''}`}
+              onClick={() => setSelectedAccountType('faculty')}
+            >
+              <Users aria-hidden="true" />
+              <span>Faculty</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                {facultyUsers.length}
+              </span>
+            </button>
+          </div>
+          <section className="admin-panel admin-toolbar" aria-label={`${accountTypeLabel} account search`}>
             <div className="admin-search-control">
               <Search />
-            <label htmlFor="admin-user-search" className="sr-only">Search {accountTypeLabel.toLowerCase()} accounts</label>
+              <label htmlFor="admin-user-search" className="sr-only">
+                Search {accountTypeLabel.toLowerCase()} accounts
+              </label>
               <input
                 id="admin-user-search"
                 type="text"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-              placeholder={`Search ${accountTypeLabel.toLowerCase()} accounts by name, username, or email...`}
+                placeholder={`Search ${accountTypeLabel.toLowerCase()} accounts by name, username, or email...`}
               />
             </div>
             <span className="admin-count">
-            {accountTypeLabel} Accounts: <strong className="text-slate-900">{accountTypeUsers.length}</strong>
+              {accountTypeLabel} Accounts: <strong className="text-slate-900">{accountTypeUsers.length}</strong>
             </span>
           </section>
 
           <section className="admin-panel overflow-hidden">
             <div className="admin-table-wrap">
-            <table className="admin-table" aria-label={`${accountTypeLabel} accounts`}>
+              <table className="admin-table" aria-label={`${accountTypeLabel} accounts`}>
                 <thead>
                   <tr>
                     <th className="py-3 px-4">User Details</th>
@@ -352,7 +347,6 @@ export const AdminPortal: React.FC = () => {
               </table>
             </div>
           </section>
-          </div>
         </div>
       )}
 

@@ -435,16 +435,54 @@ router.put(
       }
 
       const currentStudentNumber = existingUser.institutionId || existingUser.studentNumber;
+      const targetStudentNumber = lookup.role === 'student' && studentNumber !== undefined
+        ? studentNumber.trim()
+        : currentStudentNumber;
+      const studentNumberChanged = lookup.role === 'student'
+        && targetStudentNumber !== currentStudentNumber;
 
-      if (email !== undefined) {
-        const normalizedEmail = normalizeInstitutionalEmail(email);
+      if (lookup.role === 'student' && studentNumber !== undefined) {
+        if (!/^\d{10}$/.test(targetStudentNumber)) {
+          return res.status(400).json({
+            success: false,
+            message: 'A valid 10-digit Student ID Number is required'
+          });
+        }
+        if (username !== undefined && username.trim() !== targetStudentNumber) {
+          return res.status(400).json({
+            success: false,
+            message: 'Student username must match the Student ID Number'
+          });
+        }
+        if (studentNumberChanged) {
+          const duplicateStudentId = await findAccountByIdentifier(
+            targetStudentNumber,
+            ['username', 'institutionId', 'studentNumber']
+          );
+          if (duplicateStudentId.ambiguous || (
+            duplicateStudentId.account &&
+            String(duplicateStudentId.account._id) !== String(existingUser._id)
+          )) {
+            return res.status(409).json({
+              success: false,
+              message: 'Student ID Number already exists'
+            });
+          }
+        }
+      }
+
+      if (email !== undefined || studentNumberChanged) {
+        const requestedEmail = email !== undefined
+          ? email
+          : `${targetStudentNumber}@student.buksu.edu.ph`;
+        const normalizedEmail = normalizeInstitutionalEmail(requestedEmail);
         if (!isInstitutionalEmail(normalizedEmail)) {
           return res.status(400).json({ success: false, message: 'A valid BukSU institutional email is required' });
         }
         if (existingUser.role === 'student') {
           const identity = resolveStudentInstitutionIdentity({
             email: normalizedEmail,
-            studentNumber: currentStudentNumber
+            studentNumber: targetStudentNumber
           });
           if (identity.error) {
             return res.status(400).json({ success: false, message: identity.error });
@@ -479,21 +517,11 @@ router.put(
       if (
         lookup.role === 'student' &&
         username !== undefined &&
-        username.trim() !== existingUser.institutionId
+        username.trim() !== targetStudentNumber
       ) {
         return res.status(400).json({
           success: false,
-          message: 'A student username is the institution ID and cannot be changed through account management'
-        });
-      }
-      if (
-        lookup.role === 'student' &&
-        studentNumber !== undefined &&
-        studentNumber.trim() !== existingUser.institutionId
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: 'A student institution ID cannot be changed through account management'
+          message: 'Student username must match the Student ID Number'
         });
       }
 
@@ -506,8 +534,8 @@ router.put(
           return res.status(409).json({ success: false, message: 'Username already exists' });
         }
       }
-      if (email !== undefined) {
-        if (!isValidAccountEmail(email, lookup.role)) {
+      if (updates.email !== undefined) {
+        if (!isValidAccountEmail(updates.email, lookup.role)) {
           return res.status(400).json({
             success: false,
             message: roleEmailDomains[lookup.role]
@@ -515,7 +543,7 @@ router.put(
               : 'A valid email is required'
           });
         }
-        const duplicateEmail = await findAccountByIdentifier(email.trim(), ['email']);
+        const duplicateEmail = await findAccountByIdentifier(updates.email, ['email']);
         if (duplicateEmail.ambiguous || (
           duplicateEmail.account &&
           String(duplicateEmail.account._id) !== String(existingUser._id)
@@ -528,6 +556,10 @@ router.put(
       const normalizedValues = { firstName, lastName, email, studentNumber, employeeId, department };
       if (lookup.role === 'student') {
         user.personalInformation = user.personalInformation || {};
+        if (studentNumber !== undefined) {
+          user.institutionId = targetStudentNumber;
+          user.username = targetStudentNumber;
+        }
         if (firstName !== undefined) {
           user.personalInformation.firstName = firstName.trim();
           user.firstName = firstName.trim();
@@ -541,7 +573,7 @@ router.put(
           if (normalizedValues[field] !== undefined) user[field] = normalizedValues[field].trim();
         }
       }
-      if (email !== undefined) {
+      if (updates.email !== undefined) {
         user.email = updates.email;
         if (lookup.role === 'student') {
           user.contactInformation = user.contactInformation || {};
@@ -585,8 +617,13 @@ router.put(
         data: { user: toSafeUser(user) }
       });
     } catch (error) {
-      if (error?.code === 11000 && error.keyPattern?.username) {
-        return res.status(409).json({ success: false, message: 'Username already exists' });
+      if (error?.code === 11000 && (error.keyPattern?.username || error.keyPattern?.institutionId)) {
+        return res.status(409).json({
+          success: false,
+          message: error.keyPattern?.institutionId
+            ? 'Student ID Number already exists'
+            : 'Username already exists'
+        });
       }
       console.error('Error updating user:', error);
       return res.status(500).json({ success: false, message: 'Server error' });

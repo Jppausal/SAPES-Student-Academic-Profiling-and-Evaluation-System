@@ -445,9 +445,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                   maxLength={10}
                   value={studentNumber}
                   onChange={(e) => handleStudentIdChange(e.target.value)}
-                  disabled={Boolean(userToEdit)}
                   placeholder="e.g., 2401105814"
-                  className="w-full px-3 py-2 bg-white rounded-lg border border-blue-200 font-mono text-sm font-semibold tracking-wider text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:bg-slate-100 disabled:text-slate-500"
+                  className="w-full px-3 py-2 bg-white rounded-lg border border-blue-200 font-mono text-sm font-semibold tracking-wider text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 />
               </div>
 

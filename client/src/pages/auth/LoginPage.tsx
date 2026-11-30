@@ -145,7 +145,7 @@ export default function LoginPage({ onLogin, onGoogleLogin, onBack, onForgotPass
       <form className="space-y-3.5" onSubmit={handleSubmit}>
         <div>
           <label htmlFor="username" className="mb-1.5 block text-xs font-medium text-slate-700">
-            Email or Username
+            Username or Student ID
           </label>
           <div className="flex w-full overflow-hidden rounded-md border border-slate-300 bg-white transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100">
             <input
@@ -155,7 +155,7 @@ export default function LoginPage({ onLogin, onGoogleLogin, onBack, onForgotPass
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="Enter your email or username"
+              placeholder="Enter your username or student ID"
               maxLength={64}
               disabled={countdownSeconds > 0}
               onChange={(event) => {

@@ -14,7 +14,7 @@ import {
   formatPortalDate,
   useStudentPreferences,
 } from '../../hooks/useStudentPreferences';
-import { AcademicSubject, StudentIdentity, StudentReport, submitClarificationNote } from '../../lib/api';
+import { AcademicSubject, StudentIdentity, StudentReport } from '../../lib/api';
 import { formatAcademicGwa, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 
 interface BackendStudentWorkspaceProps {
@@ -68,8 +68,6 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
   const [selectedAcademicYear, setSelectedAcademicYear] = useState(academicYears[0] || '');
   const semesters = useMemo(() => [...new Set(validRecords.filter((record) => record.academicYear === selectedAcademicYear).map((record) => record.semester))], [selectedAcademicYear, validRecords]);
   const [selectedSemester, setSelectedSemester] = useState(semesters[0] || '');
-  const [clarificationNote, setClarificationNote] = useState('');
-  const [clarificationSubmitted, setClarificationSubmitted] = useState(false);
 
   useEffect(() => {
     if (!academicYears.includes(selectedAcademicYear)) setSelectedAcademicYear(academicYears[0] || '');
@@ -348,46 +346,6 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
                 )}
                 {typeof evaluation.remarks === 'string' && evaluation.remarks && (
                   <p className="student-eval-remarks">{evaluation.remarks}</p>
-                )}
-                {(() => {
-                  const normalized = String(evaluation.evaluationStatus || '').trim().toLowerCase().replace(/_/g, ' ');
-                  return normalized === 'for review' || normalized === 'not eligible';
-                })() && (
-                  <div className="student-clarification-note">
-                    <label className="student-clarification-label" htmlFor="clarification-note">
-                      Submit a clarification / inquiry note
-                    </label>
-                    {clarificationSubmitted ? (
-                      <p className="student-eval-empty">Your clarification note has been submitted. Faculty will review it.</p>
-                    ) : (
-                      <>
-                        <textarea
-                          id="clarification-note"
-                          value={clarificationNote}
-                          onChange={(event) => setClarificationNote(event.target.value)}
-                          rows={3}
-                          placeholder="Explain your concern or request clarification…"
-                          className="student-clarification-textarea"
-                        />
-                        <button
-                          type="button"
-                          disabled={!clarificationNote.trim()}
-                          onClick={async () => {
-                            try {
-                              await submitClarificationNote(identity.institutionId, clarificationNote.trim());
-                              setClarificationSubmitted(true);
-                              setClarificationNote('');
-                            } catch {
-                              setClarificationSubmitted(false);
-                            }
-                          }}
-                          className="student-clarification-submit"
-                        >
-                          Submit note
-                        </button>
-                      </>
-                    )}
-                  </div>
                 )}
               </>
             ) : (
