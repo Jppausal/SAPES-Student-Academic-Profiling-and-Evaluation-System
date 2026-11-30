@@ -39,6 +39,7 @@ All notable SAPES changes are recorded here.
 
 ### Changed
 
+- Faculty sign-in accepts email addresses and usernames only.
 - Applied and verified required unique indexes in the configured MongoDB database.
 - Health checks now report degraded service when MongoDB is disconnected.
 - Saved browser sessions are validated with the backend before a role dashboard renders.

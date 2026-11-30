@@ -18,6 +18,10 @@ facultyAccountSchema.add({
   isVerifiedEnrollmentOfficer: {
     type: Boolean,
     default: false
+  },
+  isTestAccount: {
+    type: Boolean,
+    default: false
   }
 });
 
