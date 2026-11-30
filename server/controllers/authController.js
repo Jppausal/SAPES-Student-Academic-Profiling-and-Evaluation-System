@@ -130,7 +130,7 @@ router.post('/sessions', checkLoginRateLimit, verifyHuman, async (req, res) => {
     const loginIdentifier = loginIdentifierInput.trim();
     const { account, role, ambiguous } = await findAccountByIdentifier(
       loginIdentifier,
-      ['email', 'username', 'institutionId', 'studentNumber'],
+      ['email', 'username'],
       '+passwordHash'
     );
     if (ambiguous) {
