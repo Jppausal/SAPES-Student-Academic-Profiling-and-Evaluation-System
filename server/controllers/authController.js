@@ -14,6 +14,7 @@ const {
   getAccountModelName
 } = require('../utils/accountCollections');
 const { parseDeviceInfo } = require('../utils/deviceInfo');
+const { releaseAllUserLocks } = require('../utils/lockManager');
 const { recordAuditLog } = require('../utils/auditLogger');
 const { getGoogleClientId } = require('../utils/systemSettings');
 const {
@@ -213,6 +214,9 @@ router.delete('/sessions', async (req, res) => {
       const token = authHeader.split(' ')[1];
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       if (decoded && decoded.userId && decoded.role) {
+        // Backend Shrinking Phase: release any active record locks held by this user upon logout
+        await releaseAllUserLocks(decoded.userId, decoded.role, req);
+
         const deviceInfo = parseDeviceInfo(req);
         await recordAuditLog({
           userId: decoded.userId,

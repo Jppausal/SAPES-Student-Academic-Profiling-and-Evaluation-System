@@ -8,6 +8,8 @@ import { TECHNOLOGY_PROGRAMS } from '../../lib/academicPrograms';
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
+import { useRecordLock } from '../../hooks/useRecordLock';
+import { RecordLockBanner } from '../common/RecordLockBanner';
 
 const programDetails: Record<string, { icon: LucideIcon; description: string; color: string }> = {
   'Bachelor of Information Technology': {
@@ -69,6 +71,31 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const [enrollmentMessage, setEnrollmentMessage] = useState('');
   const [error, setError] = useState('');
   const [manualSearchActive, setManualSearchActive] = useState(false);
+
+  const activeLockedStudentId = step === 'student' && studentWorkspace ? studentWorkspace.student.institutionId : '';
+  const {
+    lockStatus,
+    lockToken,
+    isOwner,
+    isLockedByOther,
+    conflictMessage,
+    takeoverNotice,
+    justReleasedBySave,
+    acquire: acquireLock,
+    notifyBackendLockReleased,
+  } = useRecordLock({
+    resourceType: 'STUDENT',
+    resourceId: activeLockedStudentId,
+    autoAcquire: Boolean(canApproveEnrollment && activeLockedStudentId),
+    leaseSeconds: 120,
+    reason: 'Enrollment Approval Transaction',
+    onLockTakenOver: () => {
+      if (!activeLockedStudentId) return;
+      void fetchFacultyStudentWorkspace(activeLockedStudentId)
+        .then((workspace) => setStudentWorkspace(workspace))
+        .catch(() => {});
+    },
+  });
 
   useEffect(() => {
     if (!selectedProgram) {
@@ -237,12 +264,15 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   );
 
   const proceedToEnrollment = async () => {
-    if (!studentWorkspace || studentWorkspace.student.enrollmentStatus === 'enrolled') return;
+    if (!studentWorkspace || studentWorkspace.student.enrollmentStatus === 'enrolled' || isLockedByOther) return;
     setApprovingEnrollment(true);
     setError('');
     setEnrollmentMessage('');
     try {
-      const enrollmentStatus = await approveStudentEnrollment(studentWorkspace.student.institutionId);
+      const enrollmentStatus = await approveStudentEnrollment(
+        studentWorkspace.student.institutionId,
+        lockToken || undefined
+      );
       setStudentWorkspace((current) => current ? {
         ...current,
         student: { ...current.student, enrollmentStatus },
@@ -253,6 +283,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
           : student
       )));
       setEnrollmentMessage('Enrollment approved. The student status is now enrolled.');
+      notifyBackendLockReleased();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to approve this student for enrollment.');
     } finally {
@@ -359,6 +390,17 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
 
       {!manualSearchActive && step === 'student' && studentWorkspace && (
         <section className="space-y-5">
+          {canApproveEnrollment && (
+            <RecordLockBanner
+              lockStatus={lockStatus}
+              isOwner={isOwner}
+              isLockedByOther={isLockedByOther}
+              conflictMessage={conflictMessage}
+              takeoverNotice={takeoverNotice}
+              justReleasedBySave={justReleasedBySave}
+              onResumeEditing={() => void acquireLock('EXCLUSIVE')}
+            />
+          )}
           <div className="flex flex-col justify-between gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6">
             <StudentProfilePhoto
               institutionId={studentWorkspace.student.institutionId}
@@ -421,7 +463,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
             <button
               type="button"
               onClick={() => void proceedToEnrollment()}
-              disabled={approvingEnrollment || studentWorkspace.student.enrollmentStatus === 'enrolled'}
+              disabled={approvingEnrollment || studentWorkspace.student.enrollmentStatus === 'enrolled' || isLockedByOther}
               className="inline-flex items-center justify-center gap-2 self-start rounded-md bg-brand-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-emerald-700"
             >
               <Check className="h-4 w-4" />
