@@ -12,12 +12,26 @@ const meRoutes = require('./routes/meRoutes');
 const permissionRoutes = require('./routes/permissionRoutes');
 const { syncAllDepartmentMetrics } = require('./utils/departmentMetrics');
 const globalRateLimiter = require('./middleware/globalRateLimiter');
+const { securityHeaders, buildCorsOptions } = require('./middleware/securityHeaders');
+const { createInjectionGuard } = require('./middleware/injectionGuard');
+const { triggerEmergencyBackup } = require('./utils/backupManager');
 
 const app = express();
 const JSON_BODY_LIMIT = '70mb';
 
-app.use(cors());
+app.use(securityHeaders);
+app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
+app.use(
+  createInjectionGuard({
+    onThreatDetected: ({ type, reason, actor }) =>
+      triggerEmergencyBackup({
+        trigger: 'threat_detected',
+        reason: `${type}: ${reason}`,
+        createdBy: actor?.userId ? actor : null
+      })
+  })
+);
 app.use(globalRateLimiter);
 
 app.get('/api/health', (req, res) => {
@@ -38,6 +52,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/me', meRoutes);
 app.use('/api/permissions', permissionRoutes);
 app.use('/api/locks', require('./controllers/lockController'));
+app.use('/api/backups', require('./routes/backupRoutes'));
 
 // Catch-all 404 for unhandled API requests
 app.use('/api', (req, res) => {

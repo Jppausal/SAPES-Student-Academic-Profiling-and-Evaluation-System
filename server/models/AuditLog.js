@@ -5,18 +5,18 @@ const auditLogSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       refPath: 'userModel',
-      required: true
+      default: null
     },
 
     userRole: {
       type: String,
-      enum: ['student', 'faculty', 'admin', 'superadmin'],
+      enum: ['student', 'faculty', 'admin', 'superadmin', 'system'],
       required: true
     },
 
     userModel: {
       type: String,
-      enum: ['AdminUser', 'SuperAdminUser', 'FacultyUser', 'Student'],
+      enum: ['AdminUser', 'SuperAdminUser', 'FacultyUser', 'Student', 'System'],
       required: true
     },
 

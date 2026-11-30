@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, KeyRound, Plus, Search, Settings, ShieldCheck, Users } from 'lucide-react';
+import { Activity, DatabaseBackup, KeyRound, Plus, Search, Settings, ShieldCheck, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { UserAccount } from '../../types';
 import { AdminSettings } from './AdminSettings';
+import { BackupRecoveryPanel } from './BackupRecoveryPanel';
 import { RolePermissionsPanel } from './RolePermissionsPanel';
 import { SystemAuditLogsView } from './SystemAuditLogsView';
 import { UserManagementModal } from './UserManagementModal';
 
-type SuperAdminTab = 'admins' | 'permissions' | 'settings' | 'logs';
+type SuperAdminTab = 'admins' | 'permissions' | 'settings' | 'backups' | 'logs';
 type ManagedAccountRole = 'admin' | 'superadmin';
 const MANAGED_ACCOUNT_ROLES: ManagedAccountRole[] = ['admin', 'superadmin'];
 
@@ -84,6 +85,7 @@ export const SuperAdminPortal: React.FC = () => {
               ['admins', 'Admin / Superadmin accounts', Users],
               ['permissions', 'Roles & permissions', KeyRound],
               ['settings', 'System settings', Settings],
+              ['backups', 'Backup & security', DatabaseBackup],
               ['logs', 'Security audit logs', Activity],
             ] as const).map(([id, label, Icon]) => (
               <button
@@ -204,6 +206,7 @@ export const SuperAdminPortal: React.FC = () => {
           )}
           {activeTab === 'permissions' && <RolePermissionsPanel />}
           {activeTab === 'settings' && <AdminSettings scope="superadmin" onAudit={() => setActiveTab('logs')} />}
+          {activeTab === 'backups' && <BackupRecoveryPanel />}
           {activeTab === 'logs' && <SystemAuditLogsView />}
         </main>
       </div>

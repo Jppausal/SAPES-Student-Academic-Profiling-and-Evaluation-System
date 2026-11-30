@@ -1,4 +1,4 @@
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { escapeRegex } = require('./inputSecurity');
 
 const buildStudentSearchFilter = (query) => {
   const escapedQuery = escapeRegex(query);

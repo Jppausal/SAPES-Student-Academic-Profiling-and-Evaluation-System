@@ -14,6 +14,8 @@
     "seed:student-demo-record": "node scripts/seedStudentAcademicDemoRecord.js",
     "seed:bsit-students": "node scripts/seedBsitCurriculumStudents.js",
     "db:indexes": "node scripts/syncIndexes.js",
+    "db:backup": "node scripts/backupDb.js",
+    "db:restore": "node scripts/restoreDb.js",
     "seed:demo-eval": "node scripts/seedEvaluationForDemo.js"
   },
   "keywords": [],

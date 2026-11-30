@@ -31,3 +31,6 @@ Thumbs.db
 .idea/
 .tsupgrader/
 update_search.py
+
+# Local database export backups
+server/backups/

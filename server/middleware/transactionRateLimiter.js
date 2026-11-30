@@ -1,5 +1,6 @@
 const { recordAuditLog } = require('../utils/auditLogger');
 const { parseDeviceInfo } = require('../utils/deviceInfo');
+const { triggerEmergencyBackup } = require('../utils/backupManager');
 
 const registeredStores = [];
 
@@ -130,6 +131,13 @@ function createTransactionRateLimiter(options = {}) {
               deviceInfo
             }
           }).catch(() => {});
+
+          if (process.env.NODE_ENV !== 'test') {
+            triggerEmergencyBackup({
+              trigger: 'threat_detected',
+              reason: `Rate-limit lockout triggered for ${name} from IP ${ip}`
+            }).catch(() => {});
+          }
         } catch {
           // Non-fatal
         }
