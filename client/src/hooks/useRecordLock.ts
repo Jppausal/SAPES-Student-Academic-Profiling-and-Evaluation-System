@@ -129,6 +129,14 @@ export function useRecordLock({
           setLockToken(null);
           setConflictMessage(err.message);
           await checkStatus();
+        } else {
+          setIsOwner(false);
+          setLockToken(null);
+          setConflictMessage(
+            err instanceof Error && err.message
+              ? `Unable to acquire record lock: ${err.message}`
+              : 'Unable to reach the lock server. Please try again.'
+          );
         }
         return false;
       } finally {
