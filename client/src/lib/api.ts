@@ -1089,6 +1089,13 @@ export async function fetchMyStudentReport() {
   return response.data;
 }
 
+export async function submitClarificationNote(institutionId: string, text: string) {
+  return request(`/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+}
+
 export async function saveStudentEvaluation(
   institutionId: string,
   payload: { evaluationStatus: string; reasons: string[]; remarks: string; lockToken?: string }

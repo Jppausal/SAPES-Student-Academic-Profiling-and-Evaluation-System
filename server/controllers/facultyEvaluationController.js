@@ -17,6 +17,7 @@ const {
   getEnrollmentOfficerDepartment
 } = require('../utils/departmentAccess');
 const { syncDepartmentMetrics } = require('../utils/departmentMetrics');
+const { getRandomSection, normalizeSectionLabel } = require('../utils/studentSections');
 const {
   enrollmentApprovalLimiter,
   evaluationSubmitLimiter
@@ -173,9 +174,13 @@ router.post(
         return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
       }
 
+      const existingStudent = await Student.findOne(studentFilter).select('section').lean();
+      if (!existingStudent) return res.status(404).json({ success: false, message: 'Student not found' });
+
+      const section = normalizeSectionLabel(existingStudent.section) || getRandomSection();
       const student = await Student.findOneAndUpdate(
         studentFilter,
-        { $set: { enrollmentStatus: 'enrolled' } },
+        { $set: { enrollmentStatus: 'enrolled', section } },
         { new: true, runValidators: true }
       ).select('institutionId enrollmentStatus classification.program').lean();
       if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
@@ -332,7 +337,7 @@ router.get(
         CourseEvaluation.findOne({ studentId: student._id }).lean(),
         FacultyEvaluation.findOne({ studentId: student._id })
           .sort({ evaluatedAt: -1 })
-          .select('-_id evaluationStatus reasons remarks evaluatedAt')
+          .select('-_id evaluationStatus reasons remarks evaluatedAt clarificationNotes')
           .lean(),
         StudentStatusHistory.find({ studentId: student._id })
           .select('-_id status reason effectiveDate remarks')
@@ -449,7 +454,8 @@ router.get(
             evaluationStatus: facultyEvaluation.evaluationStatus,
             reasons: facultyEvaluation.reasons || [],
             remarks: facultyEvaluation.remarks || '',
-            evaluatedAt: facultyEvaluation.evaluatedAt
+            evaluatedAt: facultyEvaluation.evaluatedAt,
+            clarificationNotes: facultyEvaluation.clarificationNotes || []
           } : null,
           courseEvaluation: progress || {
             academicYear: '2026-2027',
@@ -535,6 +541,35 @@ router.put(
     } catch (error) {
       console.error('Error saving faculty course evaluation:', error);
       return res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
+router.post(
+  '/students/:institutionId/clarification',
+  authenticateToken,
+  authorizeRoles('student'),
+  async (req, res) => {
+    try {
+      const student = await Student.findOne({ institutionId: req.params.institutionId, accountStatus: 'active' }).select('_id').lean();
+      if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
+      if (String(student._id) !== String(req.user.userId)) {
+        return res.status(403).json({ success: false, message: 'You may only submit a clarification for your own record' });
+      }
+      const text = String(req.body?.text || '').trim();
+      if (!text) return res.status(400).json({ success: false, message: 'Clarification note is required' });
+
+      const evaluation = await FacultyEvaluation.findOne({ studentId: student._id }).sort({ evaluatedAt: -1 });
+      if (!evaluation) return res.status(404).json({ success: false, message: 'No faculty evaluation found for this student' });
+
+      evaluation.clarificationNotes = evaluation.clarificationNotes || [];
+      evaluation.clarificationNotes.push({ text, createdAt: new Date() });
+      await evaluation.save();
+
+      return res.json({ success: true, data: { clarificationNotes: evaluation.clarificationNotes } });
+    } catch (error) {
+      console.error('Error saving clarification note:', error);
+      return res.status(500).json({ success: false, message: 'Unable to save clarification note' });
     }
   }
 );

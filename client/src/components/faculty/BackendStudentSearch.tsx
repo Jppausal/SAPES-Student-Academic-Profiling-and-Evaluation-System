@@ -19,6 +19,8 @@ interface BackendStudentSearchProps {
   displayMode?: 'consolidated' | 'records';
   initialQuery?: string;
   onReportChange?: (hasReport: boolean) => void;
+  onStudentSelect?: (institutionId: string) => void;
+  showReport?: boolean;
 }
 
 const dateLabel = (value?: string) => {
@@ -47,7 +49,7 @@ const formatAddress = (address?: Record<string, string>) => {
   return value || 'Not provided';
 };
 
-export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ displayMode = 'consolidated', initialQuery = '', onReportChange }) => {
+export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ displayMode = 'consolidated', initialQuery = '', onReportChange, onStudentSelect, showReport = true }) => {
   const [institutionId, setInstitutionId] = useState(initialQuery);
   const [suggestions, setSuggestions] = useState<StudentSuggestion[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -113,6 +115,18 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
     };
   }, [institutionId, report]);
 
+  const setFoundReport = (foundReport: StudentReport) => {
+    setInstitutionId(foundReport.student.institutionId);
+    setSuggestions([]);
+    setSuggestionsOpen(false);
+    setReport(foundReport);
+    setEvaluationStatus(foundReport.facultyEvaluation?.evaluationStatus || 'for_review');
+    setReasons(foundReport.facultyEvaluation?.reasons?.join(', ') || '');
+    setRemarks(foundReport.facultyEvaluation?.remarks || '');
+    setStudentStatus(foundReport.student.academicStatus?.currentStatus || '');
+    if (displayMode === 'records') onStudentSelect?.(foundReport.student.institutionId);
+  };
+
   const findStudent = async (query: string, selectedSuggestion?: StudentSuggestion) => {
     setLoading(true);
     setError('');
@@ -129,14 +143,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
       if (!match) {
         try {
           const exactReport = await fetchStudentReport(normalizedQuery);
-          setInstitutionId(exactReport.student.institutionId);
-          setSuggestions([]);
-          setSuggestionsOpen(false);
-          setReport(exactReport);
-          setEvaluationStatus(exactReport.facultyEvaluation?.evaluationStatus || 'for_review');
-          setReasons(exactReport.facultyEvaluation?.reasons?.join(', ') || '');
-          setRemarks(exactReport.facultyEvaluation?.remarks || '');
-          setStudentStatus(exactReport.student.academicStatus?.currentStatus || '');
+          setFoundReport(exactReport);
           return;
         } catch (reportError) {
           if (!(reportError instanceof Error) || reportError.message !== 'Student not found') throw reportError;
@@ -155,14 +162,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
         if (!match) {
           try {
             const result = await fetchStudentReport(normalizedQuery);
-            setInstitutionId(result.student.institutionId);
-            setSuggestions([]);
-            setSuggestionsOpen(false);
-            setReport(result);
-            setEvaluationStatus(result.facultyEvaluation?.evaluationStatus || 'for_review');
-            setReasons(result.facultyEvaluation?.reasons?.join(', ') || '');
-            setRemarks(result.facultyEvaluation?.remarks || '');
-            setStudentStatus(result.student.academicStatus?.currentStatus || '');
+            setFoundReport(result);
             return;
           } catch (reportError) {
             const reportMessage = reportError instanceof Error ? reportError.message : '';
@@ -174,14 +174,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
       }
 
       const result = await fetchStudentReport(match.institutionId);
-      setInstitutionId(match.institutionId);
-      setSuggestions([]);
-      setSuggestionsOpen(false);
-      setReport(result);
-      setEvaluationStatus(result.facultyEvaluation?.evaluationStatus || 'for_review');
-      setReasons(result.facultyEvaluation?.reasons?.join(', ') || '');
-      setRemarks(result.facultyEvaluation?.remarks || '');
-      setStudentStatus(result.student.academicStatus?.currentStatus || '');
+      setFoundReport(result);
     } catch (requestError) {
       setReport(null);
       setError(requestError instanceof Error ? requestError.message : 'Unable to find student.');
@@ -537,7 +530,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
       {error && <p role="alert" aria-live="assertive" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
       {message && <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{message}</p>}
 
-      {report && (
+      {report && showReport && (
         <div className="space-y-5">
           <div className="flex flex-col justify-between gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6">
             <div className="flex min-w-0 items-center gap-4">
