@@ -1,6 +1,7 @@
 const Student = require('../models/Student');
 const AcademicRecord = require('../models/AcademicRecord');
 const { validateAndNormalizeAcademicRecord } = require('./academicRecord');
+const { getRandomSection, normalizeSectionLabel } = require('./studentSections');
 
 function parseBoolean(val) {
   if (typeof val === 'boolean') return val;
@@ -23,7 +24,8 @@ function normalizeImportRow(raw, index) {
   const email = String(raw.email || raw.institutionalEmail || raw['Institutional Email'] || raw['Email'] || '').trim().toLowerCase();
   const program = String(raw.program || raw.course || raw['Program'] || raw['Course'] || 'Bachelor of Information Technology').trim();
   const yearLevel = Number(raw.yearLevel || raw['Year Level'] || raw['Year'] || 1);
-  const section = String(raw.section || raw['Section'] || '').trim();
+  const rawSection = String(raw.section || raw['Section'] || '').trim();
+  const section = normalizeSectionLabel(rawSection);
   const studentType = String(raw.studentType || raw['Student Type'] || 'Regular').trim();
   const religion = String(raw.religion || raw['Religion'] || '').trim();
   const currentStatus = String(raw.academicStatus || raw.status || raw['Academic Status'] || 'Regular').trim();
@@ -45,6 +47,9 @@ function normalizeImportRow(raw, index) {
   }
   if (yearLevel && (yearLevel < 1 || yearLevel > 6)) {
     errors.push('Year level must be between 1 and 6');
+  }
+  if (rawSection && !section) {
+    errors.push('Section must be A, B, C, or D.');
   }
 
   // Optional academic record subjects
@@ -145,7 +150,7 @@ async function processBulkStudentImport(rows, adminUserId) {
           lastName: data.lastName,
           email: data.email,
           yearLevel: data.yearLevel,
-          section: data.section,
+          section: data.section || getRandomSection(),
           personalInformation: {
             firstName: data.firstName,
             lastName: data.lastName,
@@ -180,7 +185,11 @@ async function processBulkStudentImport(rows, adminUserId) {
         student.lastName = data.lastName;
         if (data.email) student.email = data.email;
         if (data.yearLevel) student.yearLevel = data.yearLevel;
-        if (data.section) student.section = data.section;
+        student.section = data.section || normalizeSectionLabel(student.section) || (
+          ['enrolled', 'processing'].includes(student.enrollmentStatus)
+            ? getRandomSection()
+            : ''
+        );
 
         student.personalInformation = student.personalInformation || {};
         student.personalInformation.firstName = data.firstName;

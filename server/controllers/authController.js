@@ -16,6 +16,7 @@ const {
 const { parseDeviceInfo } = require('../utils/deviceInfo');
 const { recordAuditLog } = require('../utils/auditLogger');
 const { getGoogleClientId } = require('../utils/systemSettings');
+const { getRandomSection } = require('../utils/studentSections');
 const {
   checkLoginRateLimit,
   recordLoginFailure,
@@ -76,11 +77,10 @@ const getGoogleName = (payload) => {
 const getDefaultStudentEnrollment = () => {
   const program = TECHNOLOGY_PROGRAMS[crypto.randomInt(TECHNOLOGY_PROGRAMS.length)];
   const yearLevel = crypto.randomInt(1, 5);
-  const section = String.fromCharCode(65 + crypto.randomInt(3));
   return {
     program,
     yearLevel,
-    section: `${program.code}-${yearLevel}${section}`
+    section: getRandomSection()
   };
 };
 

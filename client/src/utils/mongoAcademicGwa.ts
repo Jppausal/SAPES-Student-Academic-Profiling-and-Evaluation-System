@@ -1,9 +1,13 @@
 import type { AcademicTermRecord } from '../lib/api';
 
 const calculateGwa = (records: AcademicTermRecord[], majorsOnly: boolean): number | null => {
-  const subjects = records.flatMap((record) => record.subjects).filter((subject) =>
+  const subjects = records.flatMap((record) => (
+    record && Array.isArray(record.subjects) ? record.subjects : []
+  )).filter((subject) =>
+    subject !== null &&
+    typeof subject === 'object' &&
     (!majorsOnly || subject.isMajor) &&
-    subject.status.toLowerCase() !== 'dropped' &&
+    (subject.status || '').toLowerCase() !== 'dropped' &&
     Number.isFinite(subject.grade) &&
     subject.grade > 0 &&
     Number.isFinite(subject.units) &&
