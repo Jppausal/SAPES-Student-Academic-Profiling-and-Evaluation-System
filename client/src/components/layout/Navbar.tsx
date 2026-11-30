@@ -240,7 +240,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {isFaculty && onNavigate && (
-          <nav ref={facultyNavigation} className="faculty-top-navigation hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex" aria-label="Faculty workspace">
+          <nav ref={facultyNavigation} className="faculty-top-navigation hidden min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto lg:flex" aria-label="Faculty workspace">
             <span
               className="faculty-navigation-indicator"
               aria-hidden="true"
