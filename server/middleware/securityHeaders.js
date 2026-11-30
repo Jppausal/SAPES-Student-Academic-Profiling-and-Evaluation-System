@@ -32,6 +32,9 @@ function buildCorsOptions() {
     .filter(Boolean);
 
   if (allowedOrigins.length === 0) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('CLIENT_ORIGIN must be explicitly configured when NODE_ENV=production.');
+    }
     return {
       origin: true,
       credentials: true

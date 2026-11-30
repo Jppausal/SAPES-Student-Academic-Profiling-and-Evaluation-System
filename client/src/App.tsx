@@ -40,7 +40,7 @@ const isFacultyPage = (value: string | null): value is FacultyPage =>
   value === 'dashboard' || value === 'student-search' || value === 'evaluations' || value === 'student-records' || value === 'activity';
 
 const AppContent: React.FC = () => {
-  const { currentUser, sessionReady, login, loginWithGoogle } = useApp();
+  const { currentUser, sessionReady, serverStatus, login, loginWithGoogle } = useApp();
   const [authView, setAuthView] = useState<AuthView>(() => {
     const savedView = sessionStorage.getItem(UI_SESSION_KEYS.AUTH_VIEW);
     return currentUser ? 'dashboard' : (isAuthView(savedView) ? savedView : 'landing');
@@ -73,7 +73,15 @@ const AppContent: React.FC = () => {
   }, [authView, currentUser, sessionReady]);
 
   if (!sessionReady) {
-    return <div className="flex min-h-screen min-h-[100dvh] items-center justify-center bg-slate-100 text-sm font-medium text-slate-500">Validating your session…</div>;
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen min-h-[100dvh] items-center justify-center bg-slate-100 text-sm font-medium text-slate-500"
+      >
+        Validating your session…
+      </div>
+    );
   }
 
   if (authView === 'forgot-password') {
@@ -138,15 +146,25 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen min-h-[100dvh] bg-slate-100/70 text-slate-900 flex flex-col font-sans selection:bg-brand-600 selection:text-white"
+      className={`min-h-screen min-h-[100dvh] bg-slate-100/70 text-slate-900 flex flex-col font-sans selection:bg-brand-600 selection:text-white ${hasWorkspaceBackground ? 'bg-center bg-no-repeat bg-cover bg-scroll md:bg-fixed' : ''}`}
       style={hasWorkspaceBackground ? {
         backgroundImage: `url("${sapesBackground}")`,
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-        backgroundSize: 'cover',
-        backgroundAttachment: 'fixed',
       } : undefined}
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      {serverStatus === 'offline' && (
+        <div
+          role="alert"
+          className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs font-medium text-amber-900"
+        >
+          Unable to reach the SAPES API server. Some actions may fail until connectivity is restored.
+        </div>
+      )}
       <Navbar
         activePage={activePage}
         onNavigate={navigateFacultyPage}
@@ -173,7 +191,7 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' || currentUser?.role === 'superadmin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
+      <main id="main-content" className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${currentUser?.role === 'admin' || currentUser?.role === 'superadmin' ? 'max-w-7xl' : 'max-w-[1500px]'}`}>
         {currentUser?.role === 'student' && (
           <StudentPortal
             activeTab={studentActiveTab}

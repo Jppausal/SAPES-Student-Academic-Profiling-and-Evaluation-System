@@ -17,11 +17,14 @@ const { createInjectionGuard } = require('./middleware/injectionGuard');
 const { triggerEmergencyBackup } = require('./utils/backupManager');
 
 const app = express();
-const JSON_BODY_LIMIT = '70mb';
+const DEFAULT_JSON_BODY_LIMIT = '2mb';
+const LARGE_JSON_BODY_LIMIT = '70mb';
 
 app.use(securityHeaders);
 app.use(cors(buildCorsOptions()));
-app.use(express.json({ limit: JSON_BODY_LIMIT }));
+app.use('/api/me', express.json({ limit: LARGE_JSON_BODY_LIMIT }));
+app.use('/api/backups', express.json({ limit: LARGE_JSON_BODY_LIMIT }));
+app.use(express.json({ limit: DEFAULT_JSON_BODY_LIMIT }));
 app.use(
   createInjectionGuard({
     onThreatDetected: ({ type, reason, actor }) =>
@@ -62,14 +65,24 @@ app.use('/api', (req, res) => {
   });
 });
 
-app.use((error, req, res, next) => {
+app.use((error, _req, res, _next) => {
   if (error?.type === 'entity.too.large') {
     return res.status(413).json({
       success: false,
-      message: 'Uploaded file is too large. Please choose a file no larger than 5MB.'
+      message: 'Request payload is too large. Please reduce the file or request size.'
     });
   }
-  return next(error);
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      message: 'Malformed JSON in request body.'
+    });
+  }
+  console.error('Unhandled server error:', error);
+  return res.status(error?.status || 500).json({
+    success: false,
+    message: 'Internal server error.'
+  });
 });
 
 const startServer = async () => {

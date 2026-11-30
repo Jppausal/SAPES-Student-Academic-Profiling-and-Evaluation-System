@@ -564,18 +564,39 @@ router.get('/settings', authenticateToken, async (req, res) => {
 
 router.put('/settings', authenticateToken, async (req, res) => {
   try {
-    const value = req.body?.notificationPreferences?.profileAndAcademicUpdates;
-    if (typeof value !== 'boolean') {
+    const prefs = req.body?.notificationPreferences;
+    const allowedKeys = ['profileAndAcademicUpdates', 'emailAlerts', 'securityAlerts'];
+    const update = {};
+    if (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) {
+      for (const key of allowedKeys) {
+        if (prefs[key] !== undefined) {
+          if (typeof prefs[key] !== 'boolean') {
+            return res.status(400).json({ success: false, message: `notification preference ${key} must be a boolean` });
+          }
+          update[`notificationPreferences.${key}`] = prefs[key];
+        }
+      }
+    }
+    if (Object.keys(update).length === 0) {
       return res.status(400).json({ success: false, message: 'notification preference must be a boolean' });
     }
     const AccountModel = getAccountModel(req.user.role);
     const user = await AccountModel?.findByIdAndUpdate(
       req.user.userId,
-      { 'notificationPreferences.profileAndAcademicUpdates': value },
+      { $set: update },
       { new: true }
-    );
+    ).select('notificationPreferences').lean();
     if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists' });
-    return res.json({ success: true, data: { notificationPreferences: { profileAndAcademicUpdates: value } } });
+    return res.json({
+      success: true,
+      data: {
+        notificationPreferences: {
+          profileAndAcademicUpdates: user.notificationPreferences?.profileAndAcademicUpdates ?? true,
+          emailAlerts: user.notificationPreferences?.emailAlerts ?? true,
+          securityAlerts: user.notificationPreferences?.securityAlerts ?? true
+        }
+      }
+    });
   } catch (error) {
     console.error('Settings update error:', error);
     return res.status(500).json({ success: false, message: 'Unable to save settings' });

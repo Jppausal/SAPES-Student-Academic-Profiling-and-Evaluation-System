@@ -93,7 +93,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [sessionReady, setSessionReady] = useState(false);
 
   useEffect(() => {
-    checkServerHealth().then((isOnline) => setServerStatus(isOnline ? 'online' : 'offline'));
+    checkServerHealth()
+      .then((isOnline) => setServerStatus(isOnline ? 'online' : 'offline'))
+      .catch(() => setServerStatus('offline'));
   }, []);
 
   useEffect(() => {
@@ -105,31 +107,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
   }, []);
 
+function safeReadStorage<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : fallback;
+  } catch {
+    localStorage.removeItem(key);
+    return fallback;
+  }
+}
+
   // Load initial state from LocalStorage or seed data
-  const [users, setUsers] = useState<UserAccount[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.USERS);
-    return saved ? JSON.parse(saved) : INITIAL_USERS;
-  });
+  const [users, setUsers] = useState<UserAccount[]>(() => safeReadStorage(STORAGE_KEYS.USERS, INITIAL_USERS));
 
-  const [students, setStudents] = useState<StudentProfile[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.STUDENTS);
-    return saved ? JSON.parse(saved) : INITIAL_STUDENT_PROFILES;
-  });
+  const [students, setStudents] = useState<StudentProfile[]>(() => safeReadStorage(STORAGE_KEYS.STUDENTS, INITIAL_STUDENT_PROFILES));
 
-  const [academicRecords, setAcademicRecords] = useState<AcademicRecord[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ACADEMICS);
-    return saved ? JSON.parse(saved) : INITIAL_ACADEMIC_RECORDS;
-  });
+  const [academicRecords, setAcademicRecords] = useState<AcademicRecord[]>(() => safeReadStorage(STORAGE_KEYS.ACADEMICS, INITIAL_ACADEMIC_RECORDS));
 
-  const [evaluations, setEvaluations] = useState<FacultyEvaluation[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.EVALUATIONS);
-    return saved ? JSON.parse(saved) : INITIAL_EVALUATIONS;
-  });
+  const [evaluations, setEvaluations] = useState<FacultyEvaluation[]>(() => safeReadStorage(STORAGE_KEYS.EVALUATIONS, INITIAL_EVALUATIONS));
 
-  const [mockAuditLogs, setMockAuditLogs] = useState<SystemAuditLog[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.LOGS);
-    return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
-  });
+  const [mockAuditLogs, setMockAuditLogs] = useState<SystemAuditLog[]>(() => safeReadStorage(STORAGE_KEYS.LOGS, INITIAL_AUDIT_LOGS));
 
   const [auditLogs, setAuditLogs] = useState<SystemAuditLog[]>([]);
 
@@ -139,24 +136,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved || null;
   });
 
-  // Sync to LocalStorage
+  // Sync legacy demo data to LocalStorage in development only
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
   }, [users]);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
   }, [students]);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     localStorage.setItem(STORAGE_KEYS.ACADEMICS, JSON.stringify(academicRecords));
   }, [academicRecords]);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     localStorage.setItem(STORAGE_KEYS.EVALUATIONS, JSON.stringify(evaluations));
   }, [evaluations]);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(mockAuditLogs));
   }, [mockAuditLogs]);
 

@@ -99,16 +99,36 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = publicAuthPaths.has(path) ? null : localStorage.getItem('sapes_jwt');
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  });
+  const method = (init.method || 'GET').toUpperCase();
+  const isPublicAuthRequest =
+    (path === '/api/auth/sessions' && method === 'POST')
+    || (path !== '/api/auth/sessions' && publicAuthPaths.has(path));
+  const token = isPublicAuthRequest ? null : localStorage.getItem('sapes_jwt');
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      ...init,
+      signal: init.signal ?? controller.signal,
+      headers: {
+        Accept: 'application/json',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    });
+  } catch (err) {
+    const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+    throw new ApiError(
+      isTimeout
+        ? 'Request timed out. Please try again.'
+        : 'Cannot reach the SAPES server. Please check your network connection.',
+      0
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 429) {
