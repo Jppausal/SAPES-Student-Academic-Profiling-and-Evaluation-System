@@ -14,12 +14,12 @@ interface FacultyDashboardPageProps {
   facultyName: string;
   facultyId?: string;
   department?: string;
+  fixedProgram: string;
   onNavigate: (page: FacultyPage) => void;
   onOpenEvaluation: (target: EvaluationTarget) => void;
 }
 
-export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facultyName, facultyId, department, onNavigate, onOpenEvaluation }) => {
-  const [program, setProgram] = useState<string>(TECHNOLOGY_PROGRAMS[0].value);
+export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facultyName, facultyId, department, fixedProgram, onNavigate, onOpenEvaluation }) => {
   const [section, setSection] = useState('all');
   const [roster, setRoster] = useState<FacultyRosterStudent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,10 +27,17 @@ export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facu
 
   useEffect(() => {
     let active = true;
+    if (!TECHNOLOGY_PROGRAMS.some((item) => item.value === fixedProgram)) {
+      setRoster([]);
+      setError('Your account does not have a valid assigned department. Contact an administrator.');
+      setLoading(false);
+      return () => { active = false; };
+    }
+
     setLoading(true);
     setError('');
     setSection('all');
-    fetchFacultyEvaluationRoster(program)
+    fetchFacultyEvaluationRoster(fixedProgram)
       .then((students) => {
         if (active) setRoster(students);
       })
@@ -43,7 +50,7 @@ export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facu
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [program]);
+  }, [fixedProgram]);
 
   const sections = useMemo(
     () => [...new Set(roster.map((student) => student.section).filter((value) => value !== 'Unassigned'))].sort(),
@@ -81,16 +88,13 @@ export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facu
 
       <section aria-label="Roster filters" className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white/80 p-3 shadow-sm">
         <div className="flex flex-wrap gap-2">
-          {TECHNOLOGY_PROGRAMS.map((item) => (
-            <button
+          {TECHNOLOGY_PROGRAMS.filter((item) => item.value === fixedProgram).map((item) => (
+            <span
               key={item.value}
-              type="button"
-              onClick={() => setProgram(item.value)}
-              aria-pressed={program === item.value}
-              className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${program === item.value ? 'border-brand-700 bg-brand-700 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-brand-50'}`}
+              className="shrink-0 rounded-lg border border-brand-700 bg-brand-700 px-3 py-2 text-xs font-semibold text-white shadow-sm"
             >
               {item.label}
-            </button>
+            </span>
           ))}
         </div>
         <label className="ml-auto block text-xs font-semibold text-slate-600">
@@ -257,7 +261,7 @@ export const FacultyDashboardPage: React.FC<FacultyDashboardPageProps> = ({ facu
                         <td className="px-4 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => onOpenEvaluation({ institutionId: student.institutionId, program })}
+                            onClick={() => onOpenEvaluation({ institutionId: student.institutionId, program: fixedProgram })}
                             aria-label={`View evaluation for ${student.firstName} ${student.lastName}`}
                             className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
                           >

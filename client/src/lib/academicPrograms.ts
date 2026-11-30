@@ -13,3 +13,24 @@ export const DEPARTMENT_PROGRAMS: Record<string, string> = {
   FOODTECH: 'Food Technology',
   AUTOMOTIVE: 'Automotive Technology',
 };
+
+const DEPARTMENT_NAMES: Record<string, string> = {
+  IT: 'Information Technology',
+  EMC: 'Entertainment and Multimedia Computing',
+  ELECTRONICS: 'Electronics',
+  FOODTECH: 'Food Technology',
+  AUTOMOTIVE: 'Automotive Technology',
+};
+
+export const getDepartmentProgram = (departmentCode?: string, departmentName?: string) => {
+  const code = departmentCode?.trim().toUpperCase();
+  if (code) return DEPARTMENT_PROGRAMS[code];
+
+  const name = departmentName?.trim().toLowerCase();
+  if (!name) return undefined;
+  const matchingCode = Object.keys(DEPARTMENT_PROGRAMS).find((key) => (
+    [key, DEPARTMENT_NAMES[key], DEPARTMENT_PROGRAMS[key]]
+      .some((value) => value.toLowerCase() === name)
+  ));
+  return matchingCode ? DEPARTMENT_PROGRAMS[matchingCode] : undefined;
+};
