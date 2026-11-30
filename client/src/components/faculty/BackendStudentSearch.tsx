@@ -13,12 +13,14 @@ import {
 } from '../../lib/api';
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
+import { isAtRiskAcademicGrade } from '../../utils/academicGrade';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
 
 interface BackendStudentSearchProps {
   displayMode?: 'consolidated' | 'records';
   initialQuery?: string;
   onReportChange?: (hasReport: boolean) => void;
+  onStudentSelect?: (institutionId: string) => void;
 }
 
 const dateLabel = (value?: string) => {
@@ -47,7 +49,12 @@ const formatAddress = (address?: Record<string, string>) => {
   return value || 'Not provided';
 };
 
-export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ displayMode = 'consolidated', initialQuery = '', onReportChange }) => {
+export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({
+  displayMode = 'consolidated',
+  initialQuery = '',
+  onReportChange,
+  onStudentSelect,
+}) => {
   const [institutionId, setInstitutionId] = useState(initialQuery);
   const [suggestions, setSuggestions] = useState<StudentSuggestion[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -77,6 +84,16 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
     (!activePeriod.evaluationWindowOpen ||
       (activePeriod.evaluationDeadline && new Date() > new Date(activePeriod.evaluationDeadline)))
   );
+
+  const selectStudent = (studentId: string) => {
+    if (displayMode !== 'records' || !onStudentSelect) return false;
+    setInstitutionId(studentId);
+    setSuggestions([]);
+    setSuggestionsOpen(false);
+    setReport(null);
+    onStudentSelect(studentId);
+    return true;
+  };
 
   useEffect(() => {
     const query = institutionId.trim();
@@ -125,10 +142,35 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
         return;
       }
 
+      if (displayMode === 'records' && onStudentSelect) {
+        let selectedStudent = selectedSuggestion;
+        if (!selectedStudent) {
+          const matches = await fetchStudentSuggestions(normalizedQuery);
+          const normalizedQueryLower = normalizedQuery.toLowerCase();
+          const idMatch = matches.find((student) => student.institutionId.toLowerCase() === normalizedQueryLower);
+          const usernameMatch = matches.find((student) => student.username.toLowerCase() === normalizedQueryLower);
+          const fullNameMatches = matches.filter((student) => (
+            `${student.firstName} ${student.lastName}`.trim().toLowerCase() === normalizedQueryLower
+          ));
+          selectedStudent = idMatch
+            || usernameMatch
+            || (fullNameMatches.length === 1 ? fullNameMatches[0] : undefined)
+            || (matches.length === 1 ? matches[0] : undefined);
+          if (!selectedStudent && matches.length) {
+            throw new Error('Choose a student from the suggestions.');
+          }
+          if (!selectedStudent) throw new Error('No matching student was found.');
+        }
+
+        selectStudent(selectedStudent.institutionId);
+        return;
+      }
+
       let match = selectedSuggestion;
       if (!match) {
         try {
           const exactReport = await fetchStudentReport(normalizedQuery);
+          if (selectStudent(exactReport.student.institutionId)) return;
           setInstitutionId(exactReport.student.institutionId);
           setSuggestions([]);
           setSuggestionsOpen(false);
@@ -155,6 +197,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
         if (!match) {
           try {
             const result = await fetchStudentReport(normalizedQuery);
+            if (selectStudent(result.student.institutionId)) return;
             setInstitutionId(result.student.institutionId);
             setSuggestions([]);
             setSuggestionsOpen(false);
@@ -172,6 +215,8 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
           }
         }
       }
+
+      if (selectStudent(match.institutionId)) return;
 
       const result = await fetchStudentReport(match.institutionId);
       setInstitutionId(match.institutionId);
@@ -623,7 +668,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
           </div>}
 
           {displayMode === 'consolidated' && <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 p-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><BookOpen className="h-4 w-4 text-brand-600" /> Faculty evaluation</h3>
                 {activePeriod && (
@@ -685,7 +730,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
                 <CheckCircle2 className="h-4 w-4" /> Save evaluation
               </button>
             </div>
-            <div className="rounded-xl border border-slate-200 p-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><ShieldAlert className="h-4 w-4 text-amber-600" /> Current status</h3>
               <input value={studentStatus ? formatStatusLabel(studentStatus) : ''} onChange={(event) => setStudentStatus(event.target.value)} placeholder="e.g. Regular, On Probation" className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
               <input value={statusReason} onChange={(event) => setStatusReason(event.target.value)} placeholder="Reason for status update" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
@@ -702,18 +747,18 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
               <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">No academic records have been entered.</p>
             )}
             {report.academicRecords.map((term) => (
-              <div key={`${term.academicYear}-${term.semester}`} className="overflow-hidden rounded-xl border border-slate-200">
+              <div key={`${term.academicYear}-${term.semester}`} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700"><span>{term.academicYear} Â· {term.semester}</span><span className="font-medium text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(term).overallGwa)} Â· Major {formatAcademicGwa(resolvePeriodGwas(term).majorSubjectGwa)}</span></div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full bg-white text-left text-xs">
                     <thead className="border-y border-slate-200 text-slate-500"><tr><th className="px-3 py-2">Code</th><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Status</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 bg-white">
                       {term.subjects.map((subject) => (
-                        <tr key={subject.subjectCode}>
+                        <tr key={subject.subjectCode} className="bg-white">
                           <td className="px-3 py-2 font-mono font-semibold">{subject.subjectCode}</td>
                           <td className="px-3 py-2">{subject.subjectName}</td>
                           <td className="px-3 py-2">{subject.units}</td>
-                          <td className="px-3 py-2 font-semibold">{subject.grade || 'â€”'}</td>
+                          <td className="px-3 py-2"><span className={`student-grade-pill ${isAtRiskAcademicGrade(Number(subject.grade)) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade || 'â€”'}</span></td>
                           <td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td>
                           <td className="px-3 py-2">{formatStatusLabel(subject.status)}</td>
                         </tr>

@@ -986,11 +986,13 @@
 
 /* Administration navigation: record work, access control, then system operations. */
 .admin-navigation-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 22px; }
-.admin-sidebar { position: sticky; top: 24px; border-right: 1px solid var(--admin-rule); padding-right: 18px; }
+.admin-sidebar { position: sticky; top: 24px; min-width: 0; border-right: 1px solid var(--admin-rule); padding-right: 18px; }
+.admin-nav-group { min-width: 0; }
 .admin-nav-group + .admin-nav-group { margin-top: 26px; }
 .admin-nav-group > p { font-size: 12px; font-weight: 650; color: var(--admin-muted); margin: 0 10px 8px; }
-.admin-nav-group button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 10px; margin: 3px 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--admin-ink); font-size: 13px; font-weight: 550; }
+.admin-nav-group button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; text-align: left; padding: 11px 10px; margin: 3px 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--admin-ink); font-size: 13px; font-weight: 550; }
 .admin-nav-group button svg { width: 17px; height: 17px; flex-shrink: 0; color: var(--admin-muted); }
+.admin-nav-group button span { min-width: 0; overflow-wrap: anywhere; }
 .admin-nav-group button small { margin-left: auto; font-variant-numeric: tabular-nums; }
 .admin-nav-group button:hover { background: #e9eef4; }
 .admin-nav-group button.is-active { background: #eaf1fb; border-color: #c6d6ec; color: #073474; font-weight: 700; }
@@ -1013,7 +1015,7 @@
 .admin-sidebar button:focus-visible, .admin-settings-navigation button:focus-visible, .admin-integration-row input:focus-visible { outline: 3px solid #80a8db; outline-offset: 2px; }
 @media (max-width: 900px) {
   .admin-navigation-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .admin-sidebar { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 0 14px; border-right: 0; border-bottom: 1px solid var(--admin-rule); }
+  .admin-sidebar { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 0 14px; border-right: 0; border-bottom: 1px solid var(--admin-rule); }
   .admin-nav-group + .admin-nav-group { margin-top: 0; }
   .admin-sidebar-note { grid-column: 1 / -1; margin: 0; padding-top: 10px; }
 }

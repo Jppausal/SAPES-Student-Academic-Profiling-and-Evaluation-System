@@ -13,7 +13,7 @@ const { validateAndNormalizeAcademicRecord } = require('../utils/academicRecord'
 const { calculateMajorSubjectGwa, calculateOverallGwa, withAcademicGwas, getLatestAcademicPeriod } = require('../utils/academicCalculations');
 const { DAYS, isTime, findScheduleConflicts } = require('../utils/scheduleConflicts');
 const { buildStudentSearchFilter } = require('../utils/studentSearch');
-const { getAcademicStatus } = require('../utils/academicStatus');
+const { getAcademicStatus, syncMajorGwaProbation } = require('../utils/academicStatus');
 const { getAccountModelName } = require('../utils/accountCollections');
 const { getActiveAcademicPeriod } = require('../utils/academicPeriodSettings');
 const { processBulkStudentImport } = require('../utils/bulkStudentImport');
@@ -169,7 +169,7 @@ router.put(
         return res.status(lockCheck.status).json(lockCheck);
       }
 
-      const student = await Student.findOne(filter);
+      const student = await Student.findOne(filter).select('+majorGwaProbation');
 
       if (!student) {
         return res.status(404).json({
@@ -202,6 +202,7 @@ router.put(
           : undefined;
         student.academicStatus.statusRemarks = remarks;
         student.academicStatus.effectiveDate = parsedEffectiveDate;
+        student.majorGwaProbation = undefined;
         await student.save(sessionOpt);
 
         const historyDocs = await StudentStatusHistory.create(
@@ -1481,8 +1482,8 @@ router.put(
       }
       const student = await Student.findOne(
         studentFilter,
-        { _id: 1, institutionId: 1 }
-      ).lean();
+        { _id: 1, institutionId: 1, academicStatus: 1, majorGwaProbation: 1 }
+      ).select('+majorGwaProbation');
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found' });
       }
@@ -1509,6 +1510,24 @@ router.put(
         }
       );
 
+      const academicRecords = await AcademicRecord.find({ studentId: student._id }).lean();
+      const majorSubjectGwa = calculateMajorSubjectGwa(academicRecords);
+      const probationUpdate = syncMajorGwaProbation(student, majorSubjectGwa);
+      if (probationUpdate?.changed) {
+        await student.save();
+      }
+      if (probationUpdate?.transition) {
+        await StudentStatusHistory.create({
+          studentId: student._id,
+          status: probationUpdate.status,
+          reason: probationUpdate.reason,
+          effectiveDate: probationUpdate.effectiveDate,
+          recordedBy: req.user.userId,
+          recordedByModel: getAccountModelName(req.user.role),
+          remarks: probationUpdate.remarks
+        });
+      }
+
       await AuditLog.create({
         userId: req.user.userId,
         userRole: req.user.role,
@@ -1520,7 +1539,9 @@ router.put(
           institutionId: student.institutionId,
           academicYear,
           semester,
-          subjectCount: subjects.length
+          subjectCount: subjects.length,
+          majorSubjectGwa,
+          probationTransition: probationUpdate?.transition || undefined
         }
       });
 
@@ -1530,7 +1551,9 @@ router.put(
         data: {
           academicYear: academicRecord.academicYear,
           semester: academicRecord.semester,
-          subjects: academicRecord.subjects
+          subjects: academicRecord.subjects,
+          academicStatus: getAcademicStatus(student),
+          majorSubjectGwa
         }
       });
     } catch (error) {

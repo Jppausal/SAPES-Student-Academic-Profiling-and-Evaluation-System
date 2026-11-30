@@ -1,5 +1,21 @@
 const mongoose = require('mongoose');
 
+const majorGwaProbationSchema = new mongoose.Schema(
+  {
+    active: {
+      type: Boolean,
+      required: true,
+      default: true
+    },
+    previousCurrentStatus: String,
+    previousIsOnProbation: Boolean,
+    previousProbationReason: String,
+    previousStatusRemarks: String,
+    previousEffectiveDate: Date
+  },
+  { _id: false }
+);
+
 const studentSchema = new mongoose.Schema(
   {
     institutionId: {
@@ -236,6 +252,12 @@ const studentSchema = new mongoose.Schema(
       statusRemarks: String,
 
       effectiveDate: Date
+    },
+
+    majorGwaProbation: {
+      type: majorGwaProbationSchema,
+      default: undefined,
+      select: false
     }
   },
   {

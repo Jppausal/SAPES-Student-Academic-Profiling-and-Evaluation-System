@@ -651,7 +651,13 @@ export interface FacultyStudentWorkspace {
       emergencyContactNumber?: string;
       lastUpdated?: string | null;
     };
-    academicStatus: { currentStatus?: string; isOnProbation: boolean };
+    academicStatus: {
+      currentStatus?: string;
+      isOnProbation: boolean;
+      probationReason?: string;
+      statusRemarks?: string;
+      effectiveDate?: string;
+    };
     yearLevel: number | string | null;
     section: string;
     enrollmentStatus: string;
@@ -958,7 +964,13 @@ export async function saveAcademicRecord(
   institutionId: string,
   record: AcademicTermRecord
 ) {
-  const response = await request<{ success: true; data: AcademicTermRecord }>(
+  const response = await request<{
+    success: true;
+    data: AcademicTermRecord & {
+      academicStatus: FacultyStudentWorkspace['student']['academicStatus'];
+      majorSubjectGwa: number;
+    };
+  }>(
     `/api/students/${encodeURIComponent(institutionId)}/academic-records`,
     {
       method: 'PUT',

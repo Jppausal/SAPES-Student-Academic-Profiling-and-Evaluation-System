@@ -6,14 +6,16 @@ const AcademicRecord = require('../models/AcademicRecord');
 const AuditLog = require('../models/AuditLog');
 const RolePermission = require('../models/RolePermission');
 const Student = require('../models/Student');
+const StudentStatusHistory = require('../models/StudentStatusHistory');
 const studentRoutes = require('../routes/studentRoutes');
 
 const query = value => ({
   select() { return this; },
-  lean: async () => value
+  lean: async () => value,
+  then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); }
 });
 
-async function serveFacultyRequest(t, student) {
+async function serveFacultyRequest(t, student, academicRecords = []) {
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'faculty-academic-record-edit-test';
   t.after(() => {
@@ -23,6 +25,8 @@ async function serveFacultyRequest(t, student) {
 
   t.mock.method(RolePermission, 'findOne', () => query(null));
   const studentLookup = t.mock.method(Student, 'findOne', () => query(student));
+  t.mock.method(AcademicRecord, 'find', () => query(academicRecords));
+  const statusHistoryCreate = t.mock.method(StudentStatusHistory, 'create', async () => ({ _id: 'status-history-id' }));
   t.mock.method(AuditLog, 'create', async () => ({}));
 
   const app = express();
@@ -43,6 +47,7 @@ async function serveFacultyRequest(t, student) {
   return {
     server,
     studentLookup,
+    statusHistoryCreate,
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
@@ -85,6 +90,53 @@ test('faculty can save academic records for their assigned department', async t 
     ]
   });
   assert.equal(recordUpdate.mock.callCount(), 1);
+});
+
+test('saving a major GWA of 2.75 automatically persists probation and history', async t => {
+  const student = {
+    _id: 'student-id',
+    institutionId: '2021301234',
+    academicStatus: { currentStatus: 'Regular', isOnProbation: false },
+    async save() { this.saved = true; }
+  };
+  const records = [{
+    subjects: [{
+      subjectCode: 'IT301',
+      subjectName: 'Database Management Systems',
+      units: 3,
+      grade: 2.75,
+      isMajor: true,
+      status: 'Completed'
+    }]
+  }];
+  const recordUpdate = t.mock.method(AcademicRecord, 'findOneAndUpdate', async (filter, update) => ({
+    _id: 'academic-record-id',
+    academicYear: filter.academicYear,
+    semester: filter.semester,
+    subjects: update.$set.subjects
+  }));
+  const { server, headers, statusHistoryCreate } = await serveFacultyRequest(t, student, records);
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/students/2021301234/academic-records`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      academicYear: '2025-2026',
+      semester: '1st Semester',
+      subjects: records[0].subjects
+    })
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(recordUpdate.mock.callCount(), 1);
+  assert.equal(student.saved, true);
+  assert.equal(student.academicStatus.currentStatus, 'Probationary');
+  assert.equal(student.academicStatus.isOnProbation, true);
+  assert.equal(student.majorGwaProbation.active, true);
+  assert.equal(statusHistoryCreate.mock.callCount(), 1);
+  assert.equal(payload.data.majorSubjectGwa, 2.75);
+  assert.equal(payload.data.academicStatus.isOnProbation, true);
 });
 
 test('faculty cannot save academic records for students outside their department', async t => {

@@ -16,6 +16,7 @@ import {
 } from '../../hooks/useStudentPreferences';
 import { AcademicSubject, StudentIdentity, StudentReport } from '../../lib/api';
 import { formatAcademicGwa, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
+import { isAtRiskAcademicGrade } from '../../utils/academicGrade';
 
 interface BackendStudentWorkspaceProps {
   identity: StudentIdentity;
@@ -256,7 +257,7 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
                               </td>
                               <td className="student-col-center">
                                 <span
-                                  className={`student-grade-pill ${gwaPrivacyShield ? 'student-grade-shielded' : ''}`}
+                                  className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''} ${gwaPrivacyShield ? 'student-grade-shielded' : ''}`}
                                   tabIndex={gwaPrivacyShield ? 0 : undefined}
                                   title={gwaPrivacyShield ? 'Grade Shielded: Hover to reveal' : undefined}
                                 >
