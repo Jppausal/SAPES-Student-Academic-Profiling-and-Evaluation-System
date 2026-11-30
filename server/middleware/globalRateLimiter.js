@@ -11,7 +11,11 @@ const createGlobalRateLimiter = ({
   limit,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  skip: (req) => req.method === 'OPTIONS' || req.path === '/api/health',
+  skip: (req) => (
+    req.method === 'OPTIONS'
+    || req.path === '/api/health'
+    || (req.method === 'GET' && req.path.startsWith('/api/locks/status'))
+  ),
   handler: (req, res) => {
     const resetTime = req.rateLimit?.resetTime;
     const retryAfterSeconds = resetTime

@@ -157,22 +157,40 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  // Strict 2PL Concurrency Locking Hook
+  // Strict 2PL Concurrency Locking Hook (backend-managed release & auto-takeover)
   const {
     lockStatus,
     lockToken,
     isOwner,
     isLockedByOther,
     conflictMessage,
+    takeoverNotice,
+    justReleasedBySave,
     acquire: acquireLock,
     release: releaseLockHandle,
-    checkStatus: refreshLockStatus,
+    notifyBackendLockReleased,
   } = useRecordLock({
     resourceType: 'STUDENT',
     resourceId: institutionId,
     autoAcquire: true,
     leaseSeconds: 120,
     reason: 'Faculty Course Evaluation',
+    onLockTakenOver: () => {
+      // Automatically sync workspace with latest DB state after previous owner saved or exited
+      void fetchFacultyStudentWorkspace(institutionId)
+        .then((result) => {
+          setWorkspace(result);
+          setDraft(result.courseEvaluation || emptyProgress());
+          setEnrollmentEligibility(
+            result.facultyEvaluation?.evaluationStatus === 'eligible'
+              || result.facultyEvaluation?.evaluationStatus === 'not_eligible'
+              ? result.facultyEvaluation.evaluationStatus
+              : null
+          );
+          setEvaluationRemarks(result.facultyEvaluation?.remarks || '');
+        })
+        .catch(() => {});
+    },
   });
 
   useEffect(() => {
@@ -226,8 +244,8 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
       setWorkspace(updatedWorkspace);
       setDraft(updatedWorkspace.courseEvaluation);
       setMessage(successMessage);
-      // Re-acquire exclusive lock for continued editing session
-      void acquireLock('EXCLUSIVE');
+      // Backend released the lock on commit; reflect release in client without re-hogging
+      notifyBackendLockReleased();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to save evaluation data.');
     } finally {
@@ -253,8 +271,8 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
       setEvaluationRemarks(updatedWorkspace.facultyEvaluation?.remarks || '');
       setEvaluationOpen(false);
       setMessage('Enrollment eligibility evaluation saved.');
-      // Re-acquire exclusive lock for continued editing session
-      void acquireLock('EXCLUSIVE');
+      // Backend released the lock on commit; reflect release in client without re-hogging
+      notifyBackendLockReleased();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to save the enrollment evaluation.');
     } finally {
@@ -394,9 +412,9 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
         isOwner={isOwner}
         isLockedByOther={isLockedByOther}
         conflictMessage={conflictMessage}
-        onRefresh={() => void refreshLockStatus()}
-        onRelease={() => void releaseLockHandle()}
-        onRetryAcquire={() => void acquireLock('EXCLUSIVE')}
+        takeoverNotice={takeoverNotice}
+        justReleasedBySave={justReleasedBySave}
+        onResumeEditing={() => void acquireLock('EXCLUSIVE')}
       />
 
       {showStudentProfile && <section aria-label="Student profile" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -595,7 +613,13 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
           </div>
           {!evaluationOpen && <button
             type="button"
-            onClick={() => setEvaluationOpen(true)}
+            onClick={async () => {
+              if (!isOwner) {
+                const acquired = await acquireLock('EXCLUSIVE');
+                if (!acquired) return;
+              }
+              setEvaluationOpen(true);
+            }}
             disabled={isLockedByOther}
             title={isLockedByOther ? 'Record is currently locked by another faculty member' : undefined}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -667,6 +691,9 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
               setEvaluationOpen(false);
               setError('');
               setMessage('');
+              if (!showEvaluationDetails && isOwner) {
+                void releaseLockHandle();
+              }
             }} disabled={saving} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
               Cancel
             </button>

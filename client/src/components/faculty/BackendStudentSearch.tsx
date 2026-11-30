@@ -14,6 +14,8 @@ import {
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
+import { useRecordLock } from '../../hooks/useRecordLock';
+import { RecordLockBanner } from '../common/RecordLockBanner';
 
 interface BackendStudentSearchProps {
   displayMode?: 'consolidated' | 'records';
@@ -65,6 +67,37 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
   const [loading, setLoading] = useState(false);
   const refreshing = useRef(false);
   const [activePeriod, setActivePeriod] = useState<ActiveAcademicPeriod | null>(null);
+
+  const activeSearchLockId = displayMode === 'consolidated' && report ? report.student.institutionId : '';
+  const {
+    lockStatus,
+    lockToken,
+    isOwner,
+    isLockedByOther,
+    conflictMessage,
+    takeoverNotice,
+    justReleasedBySave,
+    acquire: acquireLock,
+    notifyBackendLockReleased,
+  } = useRecordLock({
+    resourceType: 'STUDENT',
+    resourceId: activeSearchLockId,
+    autoAcquire: Boolean(activeSearchLockId),
+    leaseSeconds: 120,
+    reason: 'Faculty Search Evaluation & Status Update',
+    onLockTakenOver: () => {
+      if (!activeSearchLockId) return;
+      void fetchStudentReport(activeSearchLockId)
+        .then((updated) => {
+          setReport(updated);
+          setEvaluationStatus(updated.facultyEvaluation?.evaluationStatus || 'for_review');
+          setReasons(updated.facultyEvaluation?.reasons?.join(', ') || '');
+          setRemarks(updated.facultyEvaluation?.remarks || '');
+          setStudentStatus(updated.student.academicStatus?.currentStatus || '');
+        })
+        .catch(() => {});
+    },
+  });
 
   useEffect(() => {
     fetchActiveAcademicPeriod()
@@ -242,7 +275,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
   };
 
   const saveEvaluation = async () => {
-    if (!report) return;
+    if (!report || isLockedByOther) return;
     setLoading(true);
     setError('');
     try {
@@ -250,9 +283,11 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
         evaluationStatus,
         reasons: reasons.split(',').map((reason) => reason.trim()).filter(Boolean),
         remarks,
+        lockToken: lockToken || undefined,
       });
       setMessage('Faculty evaluation saved.');
       setReport(await fetchStudentReport(report.student.institutionId));
+      notifyBackendLockReleased();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to save evaluation.');
     } finally {
@@ -261,7 +296,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
   };
 
   const saveStatus = async () => {
-    if (!report || !studentStatus.trim()) return;
+    if (!report || !studentStatus.trim() || isLockedByOther) return;
     setLoading(true);
     setError('');
     try {
@@ -269,9 +304,11 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
         status: studentStatus.trim(),
         reason: statusReason.trim() || undefined,
         remarks: 'Updated from faculty dashboard.',
+        lockToken: lockToken || undefined,
       });
       setMessage('Student status updated.');
       setReport(await fetchStudentReport(report.student.institutionId));
+      notifyBackendLockReleased();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to update status.');
     } finally {
@@ -539,6 +576,17 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
 
       {report && (
         <div className="space-y-5">
+          {displayMode === 'consolidated' && (
+            <RecordLockBanner
+              lockStatus={lockStatus}
+              isOwner={isOwner}
+              isLockedByOther={isLockedByOther}
+              conflictMessage={conflictMessage}
+              takeoverNotice={takeoverNotice}
+              justReleasedBySave={justReleasedBySave}
+              onResumeEditing={() => void acquireLock('EXCLUSIVE')}
+            />
+          )}
           <div className="flex flex-col justify-between gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6">
             <div className="flex min-w-0 items-center gap-4">
               <StudentProfilePhoto
@@ -679,7 +727,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
               />
               <button
                 onClick={saveEvaluation}
-                disabled={loading || isEvalWindowClosed}
+                disabled={loading || isEvalWindowClosed || isLockedByOther}
                 className="mt-2 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4" /> Save evaluation
@@ -687,9 +735,9 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({ disp
             </div>
             <div className="rounded-xl border border-slate-200 p-4">
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><ShieldAlert className="h-4 w-4 text-amber-600" /> Current status</h3>
-              <input value={studentStatus ? formatStatusLabel(studentStatus) : ''} onChange={(event) => setStudentStatus(event.target.value)} placeholder="e.g. Regular, On Probation" className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-              <input value={statusReason} onChange={(event) => setStatusReason(event.target.value)} placeholder="Reason for status update" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-              <button onClick={saveStatus} disabled={loading || !studentStatus.trim()} className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">Update student status</button>
+              <input value={studentStatus ? formatStatusLabel(studentStatus) : ''} onChange={(event) => setStudentStatus(event.target.value)} disabled={isLockedByOther} placeholder="e.g. Regular, On Probation" className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+              <input value={statusReason} onChange={(event) => setStatusReason(event.target.value)} disabled={isLockedByOther} placeholder="Reason for status update" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+              <button onClick={saveStatus} disabled={loading || !studentStatus.trim() || isLockedByOther} className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">Update student status</button>
               <p className="mt-3 text-xs text-slate-500">Status history entries are refreshed after a successful update.</p>
             </div>
           </div>}

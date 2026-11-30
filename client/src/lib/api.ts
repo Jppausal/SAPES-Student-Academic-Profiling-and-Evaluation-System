@@ -1383,16 +1383,22 @@ export async function fetchExecutiveAnalytics(): Promise<ExecutiveAnalyticsData>
   return response.data;
 }
 
+export interface RecordLockUser {
+  userId: string;
+  username: string;
+  role: string;
+  fullName?: string;
+  requestedAt?: string;
+}
+
 export interface RecordLockStatus {
   isLocked: boolean;
   lockMode?: 'EXCLUSIVE' | 'SHARED' | null;
-  lockedBy?: {
-    userId: string;
-    username: string;
-    role: string;
-    fullName?: string;
-  } | null;
+  lockedBy?: RecordLockUser | null;
+  waitingUsers?: RecordLockUser[];
+  waitingCount?: number;
   isOwner: boolean;
+  isWaiting?: boolean;
   lockToken?: string;
   transactionId?: string;
   acquiredAt?: string;
@@ -1407,6 +1413,7 @@ export interface AcquireLockResponse {
   lockToken?: string;
   transactionId?: string;
   lockMode?: 'EXCLUSIVE' | 'SHARED';
+  lockedBy?: RecordLockUser;
   remainingSeconds?: number;
   isRenewed?: boolean;
   status?: string;
@@ -1414,7 +1421,8 @@ export interface AcquireLockResponse {
   message?: string;
   conflict?: {
     lockMode: 'EXCLUSIVE' | 'SHARED';
-    lockedBy?: { username: string; fullName?: string };
+    lockedBy?: RecordLockUser;
+    waitingUsers?: RecordLockUser[];
     remainingSeconds: number;
     reason?: string;
   };
@@ -1437,10 +1445,17 @@ export async function acquireRecordLock(
   durationSeconds = 120,
   reason = 'Evaluation in progress'
 ): Promise<AcquireLockResponse> {
-  return request<AcquireLockResponse>('/api/locks/acquisitions', {
-    method: 'POST',
-    body: JSON.stringify({ resourceType, resourceId, lockMode, durationSeconds, reason })
-  });
+  try {
+    return await request<AcquireLockResponse>('/api/locks/acquisitions', {
+      method: 'POST',
+      body: JSON.stringify({ resourceType, resourceId, lockMode, durationSeconds, reason })
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 423 && err.payload) {
+      return err.payload as AcquireLockResponse;
+    }
+    throw err;
+  }
 }
 
 export async function releaseRecordLock(
@@ -1452,6 +1467,29 @@ export async function releaseRecordLock(
     method: 'POST',
     body: JSON.stringify({ resourceType, resourceId, lockToken })
   });
+}
+
+export function releaseRecordLockKeepalive(
+  resourceType: string,
+  resourceId: string,
+  lockToken?: string
+): void {
+  const token = localStorage.getItem('sapes_jwt');
+  if (!token || !resourceId) return;
+  try {
+    void fetch(`${apiBaseUrl}/api/locks/releases`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ resourceType, resourceId, lockToken }),
+    });
+  } catch {
+    // Non-fatal on page unload
+  }
 }
 
 export async function renewRecordLock(

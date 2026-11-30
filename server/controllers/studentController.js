@@ -355,7 +355,8 @@ router.put(
 
       if (
         evaluation &&
-        String(evaluation.facultyId) !== String(req.user.userId)
+        String(evaluation.facultyId) !== String(req.user.userId) &&
+        !req.user.isVerifiedEnrollmentOfficer
       ) {
         return res.status(403).json({
           success: false,

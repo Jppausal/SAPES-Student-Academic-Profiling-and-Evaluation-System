@@ -7,6 +7,7 @@ const {
   isLockCompatible,
   acquireLock,
   releaseLock,
+  releaseAllUserLocks,
   checkLockStatus,
   renewLock,
   verifyLockForWrite
@@ -23,6 +24,8 @@ function setupLockMock(t) {
       return activeLocks.filter((l) => {
         if (filter.resourceType && l.resourceType !== filter.resourceType) return false;
         if (filter.resourceId && l.resourceId !== filter.resourceId) return false;
+        if (filter.lockState?.$ne && l.lockState === filter.lockState.$ne) return false;
+        if (filter['lockedBy.userId'] && String(l.lockedBy?.userId) !== String(filter['lockedBy.userId'])) return false;
         if (filter.expiresAt?.$gt && l.expiresAt <= now) return false;
         return true;
       });
@@ -31,10 +34,10 @@ function setupLockMock(t) {
 
   t.mock.method(RecordLock, 'findOne', (filter) => ({
     lean: async () => {
-      const now = new Date();
       return activeLocks.find((l) => {
         if (filter.resourceType && l.resourceType !== filter.resourceType) return false;
         if (filter.resourceId && l.resourceId !== filter.resourceId) return false;
+        if (filter.lockState?.$ne && l.lockState === filter.lockState.$ne) return false;
         if (filter.lockToken && l.lockToken !== filter.lockToken) return false;
         if (filter['lockedBy.userId'] && String(l.lockedBy?.userId) !== String(filter['lockedBy.userId'])) return false;
         return true;
@@ -61,12 +64,26 @@ function setupLockMock(t) {
       const l = activeLocks[i];
       if (filter.resourceType && l.resourceType !== filter.resourceType) continue;
       if (filter.resourceId && l.resourceId !== filter.resourceId) continue;
-      if (filter.expiresAt?.$lte && l.expiresAt <= now) {
-        activeLocks.splice(i, 1);
+      if (filter['lockedBy.userId'] && String(l.lockedBy?.userId) !== String(filter['lockedBy.userId'])) continue;
+      if (filter.expiresAt?.$lte && l.expiresAt > now) continue;
+      activeLocks.splice(i, 1);
+      count++;
+    }
+    return { deletedCount: count };
+  });
+
+  t.mock.method(RecordLock, 'updateMany', async (filter, update) => {
+    let count = 0;
+    for (const l of activeLocks) {
+      if (filter.resourceType && l.resourceType !== filter.resourceType) continue;
+      if (filter.resourceId && l.resourceId !== filter.resourceId) continue;
+      if (update.$pull?.waitingUsers?.userId) {
+        const pullId = String(update.$pull.waitingUsers.userId);
+        l.waitingUsers = (l.waitingUsers || []).filter((w) => String(w.userId) !== pullId);
         count++;
       }
     }
-    return { deletedCount: count };
+    return { modifiedCount: count };
   });
 
   t.mock.method(RecordLock, 'updateOne', async (filter, update) => {
@@ -270,4 +287,89 @@ test('Lock renewal extends active lease duration', async (t) => {
 
   assert.equal(renewed.success, true);
   assert.equal(renewed.remainingSeconds, 180);
+});
+
+test('Waiting queue tracks blocked users, resolves full names, and supports seamless takeover on release or logout', async (t) => {
+  setupLockMock(t);
+
+  const userA = { userId: new mongoose.Types.ObjectId(), username: '2345678901', firstName: 'Kurt', lastName: 'Santos', role: 'faculty' };
+  const userB = { userId: new mongoose.Types.ObjectId(), username: '2345678902', firstName: 'Elena', lastName: 'Reyes', role: 'faculty' };
+
+  // 1. Kurt acquires Exclusive lock; fullName resolves cleanly from firstName + lastName
+  const lockA = await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userA });
+  assert.equal(lockA.success, true);
+  assert.equal(lockA.lockedBy.fullName, 'Kurt Santos');
+
+  // 2. Elena tries to acquire -> blocked and recorded in waitingUsers queue
+  const conflictB = await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userB });
+  assert.equal(conflictB.success, false);
+  assert.equal(conflictB.status, 'CONFLICT');
+  assert.equal(conflictB.conflict.waitingUsers.length, 1);
+  assert.equal(conflictB.conflict.waitingUsers[0].fullName, 'Elena Reyes');
+
+  const statusForB = await checkLockStatus('STUDENT', '2021301234', userB);
+  assert.equal(statusForB.isLocked, true);
+  assert.equal(statusForB.isWaiting, true);
+  assert.equal(statusForB.waitingCount, 1);
+  assert.equal(statusForB.lockedBy.fullName, 'Kurt Santos');
+
+  // 3. Kurt logs out / exits -> backend releases all his locks automatically
+  const logoutRelease = await releaseAllUserLocks(userA.userId, 'faculty');
+  assert.equal(logoutRelease.releasedCount, 1);
+
+  // 4. Elena automatically takes over the lock in the SAME single document
+  const takeoverB = await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userB });
+  assert.equal(takeoverB.success, true);
+  assert.equal(takeoverB.lockedBy.fullName, 'Elena Reyes');
+});
+
+test('Concurrent acquire calls from same user coalesce into strictly ONE document with distinct user transaction timestamps', async (t) => {
+  const { activeLocks } = setupLockMock(t);
+
+  const userA = { userId: new mongoose.Types.ObjectId(), username: '2345678901', firstName: 'Kurt', lastName: 'Santos', role: 'faculty' };
+  const userB = { userId: new mongoose.Types.ObjectId(), username: '2345678902', firstName: 'Elena', lastName: 'Reyes', role: 'faculty' };
+
+  // Simulate React StrictMode double-mount firing 2 concurrent acquireLock calls at the exact same millisecond
+  const [r1, r2] = await Promise.all([
+    acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userA }),
+    acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userA })
+  ]);
+
+  assert.equal(r1.success, true);
+  assert.equal(r2.success, true);
+  assert.equal(activeLocks.length, 1, 'Must never create duplicate documents for the same resource');
+  assert.equal(r1.lockToken, r2.lockToken);
+
+  // Backdate User A's accessedAt by 60s to simulate User B arriving 1 minute later
+  const originalDocId = activeLocks[0]._id;
+  const t1 = new Date(Date.now() - 60_000);
+  activeLocks[0].acquiredAt = t1;
+  activeLocks[0].lockedBy.accessedAt = t1;
+  activeLocks[0].transactions[0].accessedAt = t1;
+
+  // User B accesses 1 minute later (and polls once)
+  await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userB });
+  await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userB });
+
+  assert.equal(activeLocks.length, 1);
+  assert.equal(activeLocks[0].transactions.length, 2);
+  assert.equal(activeLocks[0].transactions[0].fullName, 'Kurt Santos');
+  assert.equal(activeLocks[0].transactions[0].lockStatus, 'GRANTED_LOCK_OWNER');
+  assert.equal(activeLocks[0].transactions[1].fullName, 'Elena Reyes');
+  assert.equal(activeLocks[0].transactions[1].lockStatus, 'BLOCKED_LOCKED');
+  assert.match(activeLocks[0].transactions[1].lockedBy, /Kurt Santos/);
+  assert.ok(
+    new Date(activeLocks[0].transactions[1].accessedAt).getTime() > new Date(activeLocks[0].transactions[0].accessedAt).getTime(),
+    'User 1 and User 2 must preserve distinct access timestamps'
+  );
+
+  // User A releases; User B takes over the exact same _id document in-place
+  await releaseLock({ resourceType: 'STUDENT', resourceId: '2021301234', user: userA, lockToken: r1.lockToken });
+  const takeover = await acquireLock({ resourceType: 'STUDENT', resourceId: '2021301234', lockMode: 'EXCLUSIVE', user: userB });
+  assert.equal(takeover.success, true);
+  assert.equal(activeLocks.length, 1);
+  assert.equal(String(activeLocks[0]._id), String(originalDocId));
+  assert.equal(activeLocks[0].transactions[0].lockStatus, 'COMMITTED_RELEASED');
+  assert.equal(activeLocks[0].transactions[1].lockStatus, 'TAKEN_OVER_LOCK_OWNER');
+  assert.ok(activeLocks[0].transactions[1].takenOverAt);
 });
