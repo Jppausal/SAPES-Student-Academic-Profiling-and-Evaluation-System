@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const bcrypt = require('bcryptjs');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const AdminUser = require('../models/AdminUser');
@@ -9,6 +10,7 @@ const SuperAdminUser = require('../models/SuperAdminUser');
 const SessionToken = require('../models/SessionToken');
 const RolePermission = require('../models/RolePermission');
 const AuditLog = require('../models/AuditLog');
+const SystemSettings = require('../models/SystemSettings');
 
 const query = value => {
   const result = Promise.resolve(value);
@@ -32,6 +34,7 @@ async function fixture(t) {
     accountStatus: 'active',
     save: async () => {}
   };
+  t.mock.method(SystemSettings, 'findById', () => ({ lean: async () => null }));
   const faculty = {
     _id: '507f1f77bcf86cd799439011',
     username: 'test.faculty',
@@ -69,6 +72,9 @@ async function fixture(t) {
   }
   t.mock.method(Student, 'findOne', filter => {
     if (filter.institutionId === student.institutionId) return query(student);
+    if (filter.$or?.some(condition =>
+      Object.entries(condition).every(([key, value]) => student[key] === value)
+    )) return query(student);
     if (filter.$or?.some(condition => Object.values(condition).includes(duplicateStudentId))) {
       return query(duplicateStudent);
     }
@@ -84,6 +90,7 @@ async function fixture(t) {
   app.use(express.json());
   app.use('/users', require('../routes/userRoutes'));
   app.use('/students', require('../routes/studentRoutes'));
+  app.use('/auth', require('../routes/authRoutes'));
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -93,7 +100,7 @@ async function fixture(t) {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
-  return { admin, faculty, student, put, revokedSessions, audits };
+  return { admin, faculty, student, put, server, revokedSessions, audits };
 }
 
 test('account status changes target the selected role collection only', async t => {
@@ -173,4 +180,39 @@ test('admin student ID updates reject an ID already assigned to another student'
   assert.equal(response.status, 409);
   assert.equal(student.institutionId, '9900000101');
   assert.equal(student.username, '9900000101');
+});
+
+test('admin student password reset persists a usable password for the next login', async t => {
+  const { student, put, server } = await fixture(t);
+  const previousPassword = 'OldStudentPass1';
+  const newPassword = 'NewStudentPass2';
+  student.email = `${student.institutionId}@student.buksu.edu.ph`;
+  student.passwordHash = await bcrypt.hash(previousPassword, 4);
+  t.mock.method(Student, 'updateOne', async (filter, update) => {
+    assert.equal(String(filter._id), student._id);
+    Object.assign(student, update.$set);
+    return { matchedCount: 1 };
+  });
+
+  const updateResponse = await put(`/users/${student._id}?role=student`, {
+    password: newPassword
+  });
+  assert.equal(updateResponse.status, 200);
+  assert.notEqual(student.passwordHash, newPassword);
+  assert.equal(await bcrypt.compare(newPassword, student.passwordHash), true);
+
+  const loginResponse = await fetch(`http://127.0.0.1:${server.address().port}/auth/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: student.username, password: newPassword })
+  });
+  assert.equal(loginResponse.status, 200);
+  assert.equal((await loginResponse.json()).user.role, 'student');
+
+  const oldPasswordResponse = await fetch(`http://127.0.0.1:${server.address().port}/auth/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: student.username, password: previousPassword })
+  });
+  assert.equal(oldPasswordResponse.status, 401);
 });

@@ -14,6 +14,7 @@ const { getAcademicStatus } = require('../utils/academicStatus');
 const { getAccountModelName } = require('../utils/accountCollections');
 const {
   buildStudentDepartmentFilter,
+  getAssignedFacultyDepartment,
   getEnrollmentOfficerDepartment
 } = require('../utils/departmentAccess');
 const { syncDepartmentMetrics } = require('../utils/departmentMetrics');
@@ -170,7 +171,7 @@ router.post(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
 
       const student = await Student.findOneAndUpdate(
@@ -224,9 +225,9 @@ router.get(
   authorizePermission('view_student_records'),
   async (req, res) => {
     try {
-      const department = getEnrollmentOfficerDepartment(req.user);
-      if (req.user.isVerifiedEnrollmentOfficer && !department) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      const department = getAssignedFacultyDepartment(req.user);
+      if (req.user.role === 'faculty' && !department) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const program = department?.program || req.query.program;
       const { section } = req.query;
@@ -235,7 +236,7 @@ router.get(
         return res.status(400).json({ success: false, message: 'A valid College of Technologies program is required' });
       }
       if (department && req.query.program && req.query.program !== department.program) {
-        return res.status(403).json({ success: false, message: 'Enrollment officers may only view their assigned department' });
+        return res.status(403).json({ success: false, message: 'Faculty may only view their assigned department' });
       }
       if (yearLevel !== undefined && (!Number.isInteger(yearLevel) || yearLevel < 1 || yearLevel > 6)) {
         return res.status(400).json({ success: false, message: 'yearLevel must be an integer from 1 to 6' });
@@ -247,7 +248,7 @@ router.get(
 
       const scopedFilter = buildStudentDepartmentFilter(req.user, filter);
       if (!scopedFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
 
       const students = await Student.find(scopedFilter, {
@@ -319,7 +320,7 @@ router.get(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const student = await Student.findOne(studentFilter).lean();
       if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
@@ -484,7 +485,7 @@ router.put(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const student = await Student.findOne(studentFilter).select('_id institutionId').lean();
       if (!student) return res.status(404).json({ success: false, message: 'Student not found' });

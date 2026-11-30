@@ -330,7 +330,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Bell className="h-4 w-4" aria-hidden="true" />
               {unreadNotificationsCount > 0 && (
-                <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-brand-900" />
+                <span aria-hidden="true" className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
               )}
             </button>
           )}
@@ -346,7 +346,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
                 {unreadNotificationsCount > 0 && (
-                  <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-brand-900" />
+                  <span aria-hidden="true" className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
                 )}
               </button>
               {facultyNotificationsOpen && (

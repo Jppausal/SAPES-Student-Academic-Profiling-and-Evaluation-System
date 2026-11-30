@@ -130,7 +130,7 @@ router.post('/sessions', checkLoginRateLimit, verifyHuman, async (req, res) => {
     const loginIdentifier = loginIdentifierInput.trim();
     const { account, role, ambiguous } = await findAccountByIdentifier(
       loginIdentifier,
-      ['email', 'username', 'institutionId', 'studentNumber'],
+      ['email', 'username'],
       '+passwordHash'
     );
     if (ambiguous) {
@@ -150,10 +150,7 @@ router.post('/sessions', checkLoginRateLimit, verifyHuman, async (req, res) => {
       });
     }
     account.role = role;
-    if (
-      !emailMatchesRoleDomain(account.email, role)
-      || (loginIdentifier.includes('@') && !emailMatchesRoleDomain(loginIdentifier, role))
-    ) {
+    if (!emailMatchesRoleDomain(account.email, role)) {
       const requiredDomain = ROLE_EMAIL_DOMAINS[role];
       const message = requiredDomain
         ? `${role} accounts must use an @${requiredDomain} email address`
