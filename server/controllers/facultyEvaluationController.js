@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Student = require('../models/Student');
 const AcademicRecord = require('../models/AcademicRecord');
 const CourseEvaluation = require('../models/CourseEvaluation');
@@ -14,6 +15,7 @@ const { getAcademicStatus } = require('../utils/academicStatus');
 const { getAccountModelName } = require('../utils/accountCollections');
 const {
   buildStudentDepartmentFilter,
+  getAssignedFacultyDepartment,
   getEnrollmentOfficerDepartment
 } = require('../utils/departmentAccess');
 const { syncDepartmentMetrics } = require('../utils/departmentMetrics');
@@ -34,6 +36,16 @@ const TECHNOLOGY_PROGRAMS = [
   'Food Technology',
   'Automotive Technology'
 ];
+
+const serializeClarificationNote = (note) => ({
+  id: String(note._id),
+  text: note.text,
+  createdAt: note.createdAt,
+  replies: (note.replies || []).map((reply) => ({
+    text: reply.text,
+    createdAt: reply.createdAt
+  }))
+});
 
 const getPeerProgress = async (student) => {
   const peers = await Student.find({
@@ -170,7 +182,7 @@ router.post(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
 
       const student = await Student.findOneAndUpdate(
@@ -224,9 +236,9 @@ router.get(
   authorizePermission('view_student_records'),
   async (req, res) => {
     try {
-      const department = getEnrollmentOfficerDepartment(req.user);
-      if (req.user.isVerifiedEnrollmentOfficer && !department) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      const department = getAssignedFacultyDepartment(req.user);
+      if (req.user.role === 'faculty' && !department) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const program = department?.program || req.query.program;
       const { section } = req.query;
@@ -235,7 +247,7 @@ router.get(
         return res.status(400).json({ success: false, message: 'A valid College of Technologies program is required' });
       }
       if (department && req.query.program && req.query.program !== department.program) {
-        return res.status(403).json({ success: false, message: 'Enrollment officers may only view their assigned department' });
+        return res.status(403).json({ success: false, message: 'Faculty may only view their assigned department' });
       }
       if (yearLevel !== undefined && (!Number.isInteger(yearLevel) || yearLevel < 1 || yearLevel > 6)) {
         return res.status(400).json({ success: false, message: 'yearLevel must be an integer from 1 to 6' });
@@ -247,7 +259,7 @@ router.get(
 
       const scopedFilter = buildStudentDepartmentFilter(req.user, filter);
       if (!scopedFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
 
       const students = await Student.find(scopedFilter, {
@@ -307,6 +319,125 @@ router.get(
   }
 );
 
+router.post(
+  '/students/:institutionId/clarification',
+  authenticateToken,
+  authorizeRoles('student'),
+  authorizePermission('view_own_academic_record'),
+  evaluationSubmitLimiter,
+  async (req, res) => {
+    try {
+      const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      if (!text || text.length > 1000) {
+        return res.status(400).json({ success: false, message: 'A clarification note of 1 to 1000 characters is required' });
+      }
+
+      const student = await Student.findOne({
+        _id: req.user.userId,
+        institutionId: req.params.institutionId
+      }).select('_id institutionId').lean();
+      if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
+
+      const latestEvaluation = await FacultyEvaluation.findOne({ studentId: student._id })
+        .sort({ evaluatedAt: -1, _id: -1 })
+        .select('_id evaluationStatus')
+        .lean();
+      if (latestEvaluation?.evaluationStatus !== 'not_eligible') {
+        return res.status(409).json({ success: false, message: 'Clarification notes are only available for a not eligible evaluation' });
+      }
+
+      const updatedEvaluation = await FacultyEvaluation.findOneAndUpdate(
+        { _id: latestEvaluation._id, evaluationStatus: 'not_eligible' },
+        {
+          $push: { clarificationNotes: { text } },
+          $inc: { version: 1 }
+        },
+        { returnDocument: 'after', runValidators: true }
+      ).select('clarificationNotes').lean();
+      if (!updatedEvaluation) {
+        return res.status(409).json({ success: false, message: 'The evaluation status changed. Refresh the page before submitting a clarification note' });
+      }
+
+      const savedNote = updatedEvaluation.clarificationNotes[updatedEvaluation.clarificationNotes.length - 1];
+      return res.json({
+        success: true,
+        data: {
+          note: serializeClarificationNote(savedNote)
+        }
+      });
+    } catch (error) {
+      console.error('Student clarification note submission failed:', error);
+      return res.status(500).json({ success: false, message: 'Unable to submit clarification note' });
+    }
+  }
+);
+
+router.post(
+  '/students/:institutionId/clarification/:noteId/replies',
+  authenticateToken,
+  authorizeRoles('faculty'),
+  authorizePermission('submit_evaluations'),
+  evaluationSubmitLimiter,
+  async (req, res) => {
+    try {
+      const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      if (!text || text.length > 1000) {
+        return res.status(400).json({ success: false, message: 'A reply of 1 to 1000 characters is required' });
+      }
+      if (!mongoose.Types.ObjectId.isValid(req.params.noteId)) {
+        return res.status(400).json({ success: false, message: 'A valid clarification note is required' });
+      }
+
+      const studentFilter = buildStudentDepartmentFilter(req.user, {
+        institutionId: req.params.institutionId,
+        accountStatus: 'active'
+      });
+      if (!studentFilter) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
+      }
+
+      const student = await Student.findOne(studentFilter).select('_id').lean();
+      if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
+
+      const latestEvaluation = await FacultyEvaluation.findOne({ studentId: student._id })
+        .sort({ evaluatedAt: -1, _id: -1 })
+        .select('_id')
+        .lean();
+      if (!latestEvaluation) return res.status(404).json({ success: false, message: 'Faculty evaluation not found' });
+
+      const updatedEvaluation = await FacultyEvaluation.findOneAndUpdate(
+        {
+          _id: latestEvaluation._id,
+          'clarificationNotes._id': req.params.noteId
+        },
+        {
+          $push: {
+            'clarificationNotes.$.replies': {
+              text,
+              facultyId: req.user.userId
+            }
+          },
+          $inc: { version: 1 }
+        },
+        { returnDocument: 'after', runValidators: true }
+      ).select('clarificationNotes').lean();
+      if (!updatedEvaluation) {
+        return res.status(404).json({ success: false, message: 'Clarification request not found' });
+      }
+
+      const savedNote = updatedEvaluation.clarificationNotes.find(
+        (note) => String(note._id) === req.params.noteId
+      );
+      if (!savedNote) return res.status(404).json({ success: false, message: 'Clarification request not found' });
+
+      return res.json({ success: true, data: { note: serializeClarificationNote(savedNote) } });
+    } catch (error) {
+      console.error('Faculty clarification reply submission failed:', error);
+      return res.status(500).json({ success: false, message: 'Unable to submit clarification reply' });
+    }
+  }
+);
+
 router.get(
   '/students/:institutionId',
   authenticateToken,
@@ -319,7 +450,7 @@ router.get(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const student = await Student.findOne(studentFilter).lean();
       if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
@@ -332,7 +463,7 @@ router.get(
         CourseEvaluation.findOne({ studentId: student._id }).lean(),
         FacultyEvaluation.findOne({ studentId: student._id })
           .sort({ evaluatedAt: -1 })
-          .select('-_id evaluationStatus reasons remarks evaluatedAt')
+          .select('-_id evaluationStatus reasons remarks evaluatedAt clarificationNotes')
           .lean(),
         StudentStatusHistory.find({ studentId: student._id })
           .select('-_id status reason effectiveDate remarks')
@@ -449,7 +580,8 @@ router.get(
             evaluationStatus: facultyEvaluation.evaluationStatus,
             reasons: facultyEvaluation.reasons || [],
             remarks: facultyEvaluation.remarks || '',
-            evaluatedAt: facultyEvaluation.evaluatedAt
+            evaluatedAt: facultyEvaluation.evaluatedAt,
+            clarificationNotes: (facultyEvaluation.clarificationNotes || []).map(serializeClarificationNote)
           } : null,
           courseEvaluation: progress || {
             academicYear: '2026-2027',
@@ -484,7 +616,7 @@ router.put(
         accountStatus: 'active'
       });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const student = await Student.findOne(studentFilter).select('_id institutionId').lean();
       if (!student) return res.status(404).json({ success: false, message: 'Student not found' });

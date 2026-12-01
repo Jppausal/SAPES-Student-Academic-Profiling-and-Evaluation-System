@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { FacultyPage, UserRole } from '../../types';
 import { UserSettingsModal } from './UserSettingsModal';
-import { fetchStudentSuggestions, StudentSuggestion } from '../../lib/api';
+import { ApiAuditLog, fetchStudentSuggestions, StudentSuggestion } from '../../lib/api';
 import { Modal } from '../common/Modal';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
 
@@ -30,6 +30,10 @@ interface NavbarProps {
   studentActiveTab?: 'dashboard' | 'records' | 'profile' | 'audit';
   onStudentNavigate?: (tab: 'dashboard' | 'records' | 'profile' | 'audit') => void;
   onStudentNotificationsToggle?: () => void;
+  studentNotificationsOpen?: boolean;
+  unreadNotificationsCount?: number;
+  activityNotifications?: ApiAuditLog[];
+  notificationError?: string;
   facultyNotificationsOpen?: boolean;
   onFacultyNotificationsToggle?: () => void;
   onStudentSearch: (query: string) => void;
@@ -44,6 +48,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   studentActiveTab,
   onStudentNavigate,
   onStudentNotificationsToggle,
+  studentNotificationsOpen = false,
+  unreadNotificationsCount = 0,
+  activityNotifications = [],
+  notificationError = '',
   facultyNotificationsOpen = false,
   onFacultyNotificationsToggle,
 }) => {
@@ -232,7 +240,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {isFaculty && onNavigate && (
-          <nav ref={facultyNavigation} className="faculty-top-navigation hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex" aria-label="Faculty workspace">
+          <nav ref={facultyNavigation} className="faculty-top-navigation hidden min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto lg:flex" aria-label="Faculty workspace">
             <span
               className="faculty-navigation-indicator"
               aria-hidden="true"
@@ -315,10 +323,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onStudentNotificationsToggle}
-              aria-label="Notifications"
+              aria-label={`Notifications${unreadNotificationsCount ? `, ${unreadNotificationsCount} unread` : ''}`}
+              aria-expanded={studentNotificationsOpen}
+              aria-controls="student-notifications-popover"
               className="relative order-1 flex h-9 w-9 items-center justify-center rounded-lg text-brand-100 transition hover:bg-white/10 hover:text-white"
             >
               <Bell className="h-4 w-4" aria-hidden="true" />
+              {unreadNotificationsCount > 0 && (
+                <span aria-hidden="true" className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
+              )}
             </button>
           )}
           {isFaculty && onFacultyNotificationsToggle && (
@@ -326,12 +339,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onFacultyNotificationsToggle}
-                aria-label="Notifications"
+                aria-label={`Notifications${unreadNotificationsCount ? `, ${unreadNotificationsCount} unread` : ''}`}
                 aria-expanded={facultyNotificationsOpen}
                 aria-controls="faculty-notifications-popover"
                 className="relative flex h-9 w-9 items-center justify-center rounded-lg text-brand-100 transition hover:bg-white/10 hover:text-white"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
+                {unreadNotificationsCount > 0 && (
+                  <span aria-hidden="true" className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
+                )}
               </button>
               {facultyNotificationsOpen && (
                 <div
@@ -354,10 +370,25 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
-                    <Bell className="mx-auto h-5 w-5 text-slate-300" aria-hidden="true" />
-                    <p className="mt-2 text-xs font-semibold text-slate-600">No notifications yet</p>
-                    <p className="mt-1 text-[11px] text-slate-400">You’re all caught up.</p>
+                  {notificationError && (
+                    <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{notificationError}</p>
+                  )}
+                  <div className="mt-4 max-h-80 space-y-2 overflow-y-auto">
+                    {activityNotifications.length ? activityNotifications.map((notification) => (
+                      <article key={notification._id || `${notification.timestamp}-${notification.action}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <h3 className="text-xs font-bold text-slate-800">{notification.title || 'Academic update'}</h3>
+                        <p className="mt-1 text-xs leading-5 text-slate-600">{notification.description || 'An academic activity was recorded in your workspace.'}</p>
+                        <time className="mt-2 block text-[10px] text-slate-400" dateTime={notification.timestamp}>
+                          {new Date(notification.timestamp).toLocaleString()}
+                        </time>
+                      </article>
+                    )) : (
+                      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
+                        <Bell className="mx-auto h-5 w-5 text-slate-300" aria-hidden="true" />
+                        <p className="mt-2 text-xs font-semibold text-slate-600">No academic updates yet</p>
+                        <p className="mt-1 text-[11px] text-slate-400">New activity will appear here.</p>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

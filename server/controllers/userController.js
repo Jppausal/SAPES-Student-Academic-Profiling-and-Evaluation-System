@@ -441,8 +441,14 @@ router.put(
       if (!canManageRole(req.user.role, lookup.role)) {
         return res.status(404).json({ success: false, message: 'User not found' });
       }
-      if (password !== undefined && lookup.role === 'superadmin' && password.length < 12) {
-        return res.status(400).json({ success: false, message: 'Superadmin passwords must be at least 12 characters' });
+      if (password !== undefined) {
+        const minimumPasswordLength = lookup.role === 'superadmin' ? 12 : 8;
+        if (typeof password !== 'string' || password.length < minimumPasswordLength) {
+          return res.status(400).json({
+            success: false,
+            message: `${lookup.role === 'superadmin' ? 'Superadmin passwords' : 'Passwords'} must be at least ${minimumPasswordLength} characters`
+          });
+        }
       }
       if (password !== undefined) {
         const breachCheck = await enforcePasswordNotBreached({
@@ -463,16 +469,54 @@ router.put(
       }
 
       const currentStudentNumber = existingUser.institutionId || existingUser.studentNumber;
+      const targetStudentNumber = lookup.role === 'student' && studentNumber !== undefined
+        ? studentNumber.trim()
+        : currentStudentNumber;
+      const studentNumberChanged = lookup.role === 'student'
+        && targetStudentNumber !== currentStudentNumber;
 
-      if (email !== undefined) {
-        const normalizedEmail = normalizeInstitutionalEmail(email);
+      if (lookup.role === 'student' && studentNumber !== undefined) {
+        if (!/^\d{10}$/.test(targetStudentNumber)) {
+          return res.status(400).json({
+            success: false,
+            message: 'A valid 10-digit Student ID Number is required'
+          });
+        }
+        if (username !== undefined && username.trim() !== targetStudentNumber) {
+          return res.status(400).json({
+            success: false,
+            message: 'Student username must match the Student ID Number'
+          });
+        }
+        if (studentNumberChanged) {
+          const duplicateStudentId = await findAccountByIdentifier(
+            targetStudentNumber,
+            ['username', 'institutionId', 'studentNumber']
+          );
+          if (duplicateStudentId.ambiguous || (
+            duplicateStudentId.account &&
+            String(duplicateStudentId.account._id) !== String(existingUser._id)
+          )) {
+            return res.status(409).json({
+              success: false,
+              message: 'Student ID Number already exists'
+            });
+          }
+        }
+      }
+
+      if (email !== undefined || studentNumberChanged) {
+        const requestedEmail = email !== undefined
+          ? email
+          : `${targetStudentNumber}@student.buksu.edu.ph`;
+        const normalizedEmail = normalizeInstitutionalEmail(requestedEmail);
         if (!isInstitutionalEmail(normalizedEmail)) {
           return res.status(400).json({ success: false, message: 'A valid BukSU institutional email is required' });
         }
         if (existingUser.role === 'student') {
           const identity = resolveStudentInstitutionIdentity({
             email: normalizedEmail,
-            studentNumber: currentStudentNumber
+            studentNumber: targetStudentNumber
           });
           if (identity.error) {
             return res.status(400).json({ success: false, message: identity.error });
@@ -507,21 +551,11 @@ router.put(
       if (
         lookup.role === 'student' &&
         username !== undefined &&
-        username.trim() !== existingUser.institutionId
+        username.trim() !== targetStudentNumber
       ) {
         return res.status(400).json({
           success: false,
-          message: 'A student username is the institution ID and cannot be changed through account management'
-        });
-      }
-      if (
-        lookup.role === 'student' &&
-        studentNumber !== undefined &&
-        studentNumber.trim() !== existingUser.institutionId
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: 'A student institution ID cannot be changed through account management'
+          message: 'Student username must match the Student ID Number'
         });
       }
 
@@ -534,8 +568,8 @@ router.put(
           return res.status(409).json({ success: false, message: 'Username already exists' });
         }
       }
-      if (email !== undefined) {
-        if (!isValidAccountEmail(email, lookup.role)) {
+      if (updates.email !== undefined) {
+        if (!isValidAccountEmail(updates.email, lookup.role)) {
           return res.status(400).json({
             success: false,
             message: roleEmailDomains[lookup.role]
@@ -543,7 +577,7 @@ router.put(
               : 'A valid email is required'
           });
         }
-        const duplicateEmail = await findAccountByIdentifier(email.trim(), ['email']);
+        const duplicateEmail = await findAccountByIdentifier(updates.email, ['email']);
         if (duplicateEmail.ambiguous || (
           duplicateEmail.account &&
           String(duplicateEmail.account._id) !== String(existingUser._id)
@@ -556,6 +590,10 @@ router.put(
       const normalizedValues = { firstName, lastName, email, studentNumber, employeeId, department };
       if (lookup.role === 'student') {
         user.personalInformation = user.personalInformation || {};
+        if (studentNumber !== undefined) {
+          user.institutionId = targetStudentNumber;
+          user.username = targetStudentNumber;
+        }
         if (firstName !== undefined) {
           user.personalInformation.firstName = firstName.trim();
           user.firstName = firstName.trim();
@@ -569,7 +607,7 @@ router.put(
           if (normalizedValues[field] !== undefined) user[field] = normalizedValues[field].trim();
         }
       }
-      if (email !== undefined) {
+      if (updates.email !== undefined) {
         user.email = updates.email;
         if (lookup.role === 'student') {
           user.contactInformation = user.contactInformation || {};
@@ -577,9 +615,25 @@ router.put(
         }
       }
       if (username !== undefined && lookup.role !== 'student') user.username = username.trim();
-      if (password !== undefined) user.passwordHash = await bcrypt.hash(password, 10);
       if (accountStatus !== undefined) user.accountStatus = accountStatus;
       await user.save();
+
+      if (password !== undefined) {
+        const AccountModel = getAccountModel(lookup.role);
+        const passwordHash = await bcrypt.hash(password, 12);
+        const updateResult = await AccountModel.updateOne(
+          { _id: user._id },
+          { $set: { passwordHash } }
+        );
+        if (updateResult.matchedCount !== 1) {
+          throw new Error('Updated account was not found while saving its password');
+        }
+
+        const savedAccount = await AccountModel.findById(user._id).select('+passwordHash');
+        if (!savedAccount?.passwordHash || !(await bcrypt.compare(password, savedAccount.passwordHash))) {
+          throw new Error('Password update could not be verified in account storage');
+        }
+      }
 
       await AuditLog.create({
         userId: req.user.userId,
@@ -597,8 +651,13 @@ router.put(
         data: { user: toSafeUser(user) }
       });
     } catch (error) {
-      if (error?.code === 11000 && error.keyPattern?.username) {
-        return res.status(409).json({ success: false, message: 'Username already exists' });
+      if (error?.code === 11000 && (error.keyPattern?.username || error.keyPattern?.institutionId)) {
+        return res.status(409).json({
+          success: false,
+          message: error.keyPattern?.institutionId
+            ? 'Student ID Number already exists'
+            : 'Username already exists'
+        });
       }
       console.error('Error updating user:', error);
       return res.status(500).json({ success: false, message: 'Server error' });

@@ -38,7 +38,10 @@ async function fixture(t) {
       bloodType: 'O+'
     },
     enrollmentInformation: { course: 'BSIT', yearLevel: '2' },
-    classification: { isShifter: true },
+    classification: {
+      program: 'Bachelor of Information Technology',
+      isShifter: true
+    },
     religiousInformation: { religion: 'Test religion' },
     contactInformation: { mobileNumber: '09170000000', institutionalEmail: 'test@student.buksu.edu.ph' },
     addresses: { presentAddress: { municipality: 'Malaybalay' } },
@@ -75,7 +78,14 @@ async function fixture(t) {
 
   for (const [role, Model] of Object.entries({ admin: AdminUser, faculty: FacultyUser, student: Student })) {
     t.mock.method(Model, 'findById', id => query(
-      role === id ? { _id: id, role, accountStatus: 'active' } : null
+      role === id
+        ? {
+          _id: id,
+          role,
+          accountStatus: 'active',
+          ...(role === 'faculty' ? { department: 'Information Technology' } : {})
+        }
+        : null
     ));
   }
   t.mock.method(SessionToken, 'findOne', () => query({ _id: 'session' }));
@@ -99,7 +109,15 @@ async function fixture(t) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   const get = role => fetch(`http://127.0.0.1:${server.address().port}/students/REPORT-TEST/report`, {
     headers: role
-      ? { Authorization: `Bearer ${jwt.sign({ tokenType: 'access', userId: role, role, jti: 'test-session' }, process.env.JWT_SECRET)}` }
+      ? {
+        Authorization: `Bearer ${jwt.sign({
+          tokenType: 'access',
+          userId: role,
+          role,
+          ...(role === 'faculty' ? { department: 'Information Technology' } : {}),
+          jti: 'test-session'
+        }, process.env.JWT_SECRET)}`
+      }
       : {}
   });
   return { state, get };

@@ -9,13 +9,24 @@ import {
   Clock,
   EyeOff,
   FileText,
+  MessageSquareText,
+  RefreshCw,
+  Send,
 } from 'lucide-react';
 import {
   formatPortalDate,
   useStudentPreferences,
 } from '../../hooks/useStudentPreferences';
-import { AcademicSubject, StudentIdentity, StudentReport } from '../../lib/api';
+import {
+  AcademicSubject,
+  ClarificationNote,
+  fetchMyStudentReport,
+  StudentIdentity,
+  StudentReport,
+  submitClarificationNote,
+} from '../../lib/api';
 import { formatAcademicGwa, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
+import { isAtRiskAcademicGrade } from '../../utils/academicGrade';
 
 interface BackendStudentWorkspaceProps {
   identity: StudentIdentity;
@@ -83,7 +94,56 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
   const evaluation = report.facultyEvaluation;
   const evaluationDate = evaluation?.evaluatedAt ? new Date(evaluation.evaluatedAt) : null;
   const reasons = Array.isArray(evaluation?.reasons) ? evaluation.reasons.filter((reason) => typeof reason === 'string' && reason.trim()) : [];
+  const [clarificationDraft, setClarificationDraft] = useState('');
+  const [clarificationStatus, setClarificationStatus] = useState(evaluation?.evaluationStatus || '');
+  const [clarificationNotes, setClarificationNotes] = useState<ClarificationNote[]>(evaluation?.clarificationNotes || []);
+  const [clarificationSubmitting, setClarificationSubmitting] = useState(false);
+  const [clarificationRefreshing, setClarificationRefreshing] = useState(false);
+  const [clarificationError, setClarificationError] = useState('');
+  const [clarificationMessage, setClarificationMessage] = useState('');
   const { compactGrades, gwaPrivacyShield, dateFormat, setCompactGrades, setGwaPrivacyShield } = useStudentPreferences();
+  const isNotEligible = clarificationStatus.toLowerCase().replace(/[\s-]+/g, '_') === 'not_eligible';
+
+  useEffect(() => {
+    setClarificationStatus(evaluation?.evaluationStatus || '');
+    setClarificationNotes(evaluation?.clarificationNotes || []);
+  }, [evaluation?.clarificationNotes, evaluation?.evaluationStatus]);
+
+  const refreshClarificationThread = async () => {
+    setClarificationRefreshing(true);
+    setClarificationError('');
+    setClarificationMessage('');
+    try {
+      const updatedReport = await fetchMyStudentReport();
+      setClarificationStatus(updatedReport.facultyEvaluation?.evaluationStatus || '');
+      setClarificationNotes(updatedReport.facultyEvaluation?.clarificationNotes || []);
+      setClarificationMessage('Clarification thread refreshed.');
+    } catch (requestError) {
+      setClarificationError(requestError instanceof Error ? requestError.message : 'Unable to refresh the clarification thread.');
+    } finally {
+      setClarificationRefreshing(false);
+    }
+  };
+
+  const handleClarificationSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = clarificationDraft.trim();
+    if (!text || text.length > 1000) return;
+
+    setClarificationSubmitting(true);
+    setClarificationError('');
+    setClarificationMessage('');
+    try {
+      const response = await submitClarificationNote(identity.institutionId, text);
+      setClarificationNotes((current) => [...current, response.data.note]);
+      setClarificationDraft('');
+      setClarificationMessage('Your clarification request was sent to faculty.');
+    } catch (requestError) {
+      setClarificationError(requestError instanceof Error ? requestError.message : 'Unable to submit your clarification request.');
+    } finally {
+      setClarificationSubmitting(false);
+    }
+  };
 
   return (
     <div className={`student-record-workspace ${compactGrades ? 'is-compact' : ''} ${gwaPrivacyShield ? 'is-gwa-shielded' : ''}`}>
@@ -256,7 +316,7 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
                               </td>
                               <td className="student-col-center">
                                 <span
-                                  className={`student-grade-pill ${gwaPrivacyShield ? 'student-grade-shielded' : ''}`}
+                                  className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''} ${gwaPrivacyShield ? 'student-grade-shielded' : ''}`}
                                   tabIndex={gwaPrivacyShield ? 0 : undefined}
                                   title={gwaPrivacyShield ? 'Grade Shielded: Hover to reveal' : undefined}
                                 >
@@ -332,7 +392,7 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
               <>
                 <div className="student-eval-badge">
                   <Clock className="student-eval-icon" />
-                  <span>{statusLabel(evaluation.evaluationStatus)}</span>
+                  <span>{statusLabel(clarificationStatus || evaluation.evaluationStatus)}</span>
                 </div>
                 {evaluationDate && !Number.isNaN(evaluationDate.getTime()) && (
                   <p className="student-muted student-eval-date">
@@ -346,6 +406,78 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
                 )}
                 {typeof evaluation.remarks === 'string' && evaluation.remarks && (
                   <p className="student-eval-remarks">{evaluation.remarks}</p>
+                )}
+                {(isNotEligible || clarificationNotes.length > 0) && (
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+                        <div>
+                          <h3 className="text-sm font-semibold text-amber-950">Clarification thread</h3>
+                          <p className="mt-1 text-xs leading-5 text-amber-900">
+                            {isNotEligible
+                              ? 'Ask faculty about your not eligible status and check for replies here.'
+                              : 'Review your clarification conversation and faculty replies here.'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void refreshClarificationThread()}
+                        disabled={clarificationRefreshing}
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${clarificationRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        {clarificationRefreshing ? 'Refreshing…' : 'Refresh'}
+                      </button>
+                    </div>
+                    {clarificationNotes.length > 0 && (
+                      <ul className="mt-3 space-y-3" aria-label="Clarification conversation">
+                        {clarificationNotes.map((note, index) => (
+                          <li key={`${note.createdAt}-${index}`} className="rounded-md border border-amber-100 bg-white px-3 py-2">
+                            <p className="text-[10px] font-semibold text-slate-500">Your question</p>
+                            <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">{note.text}</p>
+                            {!Number.isNaN(Date.parse(note.createdAt)) && <p className="mt-1 text-[10px] text-slate-500">{formatPortalDate(note.createdAt, dateFormat)}</p>}
+                            {(note.replies || []).map((reply, replyIndex) => (
+                              <div key={`${reply.createdAt}-${replyIndex}`} className="mt-2 border-l-2 border-brand-300 pl-2.5">
+                                <p className="text-[10px] font-semibold text-brand-800">Faculty reply</p>
+                                <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">{reply.text}</p>
+                                {!Number.isNaN(Date.parse(reply.createdAt)) && <p className="mt-1 text-[10px] text-slate-500">{formatPortalDate(reply.createdAt, dateFormat)}</p>}
+                              </div>
+                            ))}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {clarificationError && <p role="alert" className="mt-3 text-xs font-medium text-rose-700">{clarificationError}</p>}
+                    {clarificationMessage && <p role="status" className="mt-3 text-xs font-medium text-emerald-700">{clarificationMessage}</p>}
+                    {isNotEligible && <form onSubmit={(event) => void handleClarificationSubmit(event)} className="mt-3 space-y-2">
+                      <label htmlFor="student-clarification-note" className="block text-xs font-semibold text-amber-950">
+                        Your question
+                      </label>
+                      <textarea
+                        id="student-clarification-note"
+                        value={clarificationDraft}
+                        onChange={(event) => setClarificationDraft(event.target.value)}
+                        maxLength={1000}
+                        rows={3}
+                        required
+                        placeholder="Ask faculty to explain the eligibility decision..."
+                        className="block w-full resize-y rounded-md border border-amber-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-100"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] text-slate-500">{clarificationDraft.length}/1000</span>
+                        <button
+                          type="submit"
+                          disabled={clarificationSubmitting || !clarificationDraft.trim()}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-amber-800 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-900 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                          {clarificationSubmitting ? 'Sending…' : 'Submit clarification'}
+                        </button>
+                      </div>
+                    </form>}
+                  </div>
                 )}
               </>
             ) : (
