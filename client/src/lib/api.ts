@@ -14,6 +14,7 @@ const publicAuthPaths = new Set([
   '/api/auth/password-resets/requests',
   '/api/auth/password-resets/verifications',
   '/api/auth/password-resets',
+  '/api/auth/passwords/check-breach',
 ]);
 
 export type ServerStatus = 'checking' | 'online' | 'offline';
@@ -1163,6 +1164,7 @@ export type IntegrationName =
   | 'recaptcha'
   | 'smtp'
   | 'passwordGenerator'
+  | 'hibpPwnedPasswords'
   | 'cloudinary'
   | 'psgcCloud';
 export interface IntegrationSettingItem {
@@ -1262,6 +1264,47 @@ export async function generateApiPassword(length = 12): Promise<GeneratePassword
   const response = await request<{ success: true; data: GeneratePasswordResult }>(
     `/api/settings/passwords?length=${encodeURIComponent(length)}`,
     { method: 'POST' }
+  );
+  return response.data;
+}
+
+export interface PasswordBreachCheckResult {
+  checked: boolean;
+  enabled: boolean;
+  pwned: boolean;
+  count: number;
+  prefix: string;
+  maskedSuffix?: string;
+  rangeEntries: number;
+  padded: boolean;
+  cached: boolean;
+  failOpen: boolean;
+  responseTimeMs: number;
+  reason?: string;
+}
+
+export async function checkPasswordBreach(
+  password: string,
+  signal?: AbortSignal
+): Promise<PasswordBreachCheckResult> {
+  const response = await request<{ success: true; data: PasswordBreachCheckResult }>(
+    '/api/auth/passwords/check-breach',
+    {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+      signal,
+    }
+  );
+  return response.data;
+}
+
+export async function inspectHibpPassword(password: string): Promise<PasswordBreachCheckResult> {
+  const response = await request<{ success: true; data: PasswordBreachCheckResult }>(
+    '/api/settings/hibp-test',
+    {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }
   );
   return response.data;
 }

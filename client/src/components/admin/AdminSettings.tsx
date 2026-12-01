@@ -5,7 +5,9 @@ import {
   updateIntegrationCredential,
   sendCredentialMfa,
   verifyIntegrationCredential,
+  inspectHibpPassword,
   type CredentialVerificationResult,
+  type PasswordBreachCheckResult,
   type IntegrationSettings,
   type IntegrationName,
   fetchActiveAcademicPeriod,
@@ -35,6 +37,8 @@ import {
   Mail,
   Send,
   Zap,
+  ShieldAlert,
+  Search,
 } from 'lucide-react';
 
 const descriptions: Record<IntegrationName, { title: string; description: string }> = {
@@ -57,6 +61,11 @@ const descriptions: Record<IntegrationName, { title: string; description: string
     title: 'API Ninjas Password Generator',
     description:
       'Generates high-entropy passwords via the API Ninjas Password Generator API when creating new accounts. When disabled or unconfigured, the system uses the secure built-in cryptographic generator.',
+  },
+  hibpPwnedPasswords: {
+    title: 'Have I Been Pwned (Breached Password Guard)',
+    description:
+      'Blocks compromised passwords from known data breaches during password changes, resets, and account creation using privacy-preserving SHA-1 k-anonymity with Add-Padding (only the first 5 hash characters are transmitted; no API key required).',
   },
   cloudinary: {
     title: 'Cloudinary',
@@ -122,6 +131,12 @@ export function AdminSettings({
   const [testResult, setTestResult] = useState<CredentialVerificationResult | null>(null);
   const [activeTesting, setActiveTesting] = useState<Record<string, boolean>>({});
   const [activeTestResults, setActiveTestResults] = useState<Record<string, CredentialVerificationResult | null>>({});
+
+  // Live HIBP k-Anonymity Inspector State
+  const [hibpProbeInput, setHibpProbeInput] = useState('');
+  const [hibpProbing, setHibpProbing] = useState(false);
+  const [hibpProbeResult, setHibpProbeResult] = useState<PasswordBreachCheckResult | null>(null);
+  const [hibpProbeError, setHibpProbeError] = useState('');
 
   useEffect(() => {
     if (mfaCooldown <= 0) return;
@@ -229,6 +244,28 @@ export function AdminSettings({
       }));
     } finally {
       setActiveTesting((prev) => ({ ...prev, [name]: false }));
+    }
+  };
+
+  const handleRunHibpProbe = async (overridePassword?: string) => {
+    const candidate = overridePassword ?? hibpProbeInput;
+    if (!candidate) {
+      setHibpProbeError('Enter a sample password or use a quick-test preset.');
+      return;
+    }
+    if (overridePassword !== undefined) {
+      setHibpProbeInput(overridePassword);
+    }
+    setHibpProbing(true);
+    setHibpProbeError('');
+    try {
+      const res = await inspectHibpPassword(candidate);
+      setHibpProbeResult(res);
+    } catch (err) {
+      setHibpProbeResult(null);
+      setHibpProbeError(err instanceof Error ? err.message : 'Failed to inspect password against HIBP.');
+    } finally {
+      setHibpProbing(false);
     }
   };
 
@@ -717,7 +754,7 @@ export function AdminSettings({
           </p>
           {!settings && !error && <p role="status">Loading app settings…</p>}
           {settings &&
-            (['googleAuth', 'recaptcha', 'smtp', 'passwordGenerator'] as IntegrationName[]).map((name) => {
+            (['googleAuth', 'recaptcha', 'smtp', 'passwordGenerator', 'hibpPwnedPasswords'] as IntegrationName[]).map((name) => {
               const setting = settings?.integrations?.[name] ?? {
                 enabled: true,
                 configured: true,
@@ -829,6 +866,170 @@ export function AdminSettings({
                           </button>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {/* HIBP Zero-Key k-Anonymity Connectivity & Live Inspector */}
+                  {name === 'hibpPwnedPasswords' && (
+                    <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            Zero-Key API
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                            <Lock className="w-3 h-3" />
+                            SHA-1 k-Anonymity · Add-Padding
+                          </span>
+                          {activeTestResults[name] && (
+                            activeTestResults[name]?.valid ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                Active &amp; Working{typeof activeTestResults[name]?.details?.responseTimeMs === 'number' ? ` (${activeTestResults[name]?.details?.responseTimeMs}ms)` : ''}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-help" title={activeTestResults[name]?.message}>
+                                <AlertCircle className="w-3 h-3 text-rose-600 dark:text-rose-400" />
+                                Connection Error
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleTestActiveKey('hibpPwnedPasswords')}
+                          disabled={activeTesting[name]}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 rounded-md shadow-2xs transition-colors disabled:opacity-50 self-start sm:self-auto shrink-0"
+                        >
+                          {activeTesting[name] ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Zap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          )}
+                          {activeTesting[name] ? 'Testing...' : 'Test Connection'}
+                        </button>
+                      </div>
+
+                      {activeTestResults[name] && (
+                        <div className={`p-2 rounded-md border text-[11px] flex items-start gap-1.5 ${
+                          activeTestResults[name]?.valid
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}>
+                          {activeTestResults[name]?.valid ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                          )}
+                          <span className="flex-1 leading-snug">{activeTestResults[name]?.message}</span>
+                        </div>
+                      )}
+
+                      {/* Live k-Anonymity Breach Inspector */}
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                            <Search className="w-3.5 h-3.5 text-indigo-600" />
+                            Live k-Anonymity Breach Inspector
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={hibpProbing}
+                              onClick={() => void handleRunHibpProbe('Password123!')}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors disabled:opacity-50"
+                            >
+                              Try &ldquo;Password123!&rdquo;
+                            </button>
+                            <button
+                              type="button"
+                              disabled={hibpProbing}
+                              onClick={() => void handleRunHibpProbe('BukSU-COT#2026-KAnon!94x')}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+                            >
+                              Try Strong Passphrase
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={hibpProbeInput}
+                            onChange={(e) => setHibpProbeInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleRunHibpProbe();
+                              }
+                            }}
+                            placeholder="Type any sample password to inspect k-anonymity lookup (never stored)"
+                            className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={hibpProbing || !hibpProbeInput}
+                            onClick={() => void handleRunHibpProbe()}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 shrink-0"
+                          >
+                            {hibpProbing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                            {hibpProbing ? 'Inspecting…' : 'Inspect'}
+                          </button>
+                        </div>
+
+                        {hibpProbeError && (
+                          <p className="text-[11px] text-rose-600">{hibpProbeError}</p>
+                        )}
+
+                        {hibpProbeResult && (
+                          <div className={`rounded-lg border p-2.5 space-y-2 text-[11px] ${
+                            hibpProbeResult.pwned
+                              ? 'bg-rose-50/80 border-rose-200 text-rose-900'
+                              : hibpProbeResult.checked
+                                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50/80 border-amber-200 text-amber-900'
+                          }`}>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-bold flex items-center gap-1.5">
+                                {hibpProbeResult.pwned ? (
+                                  <>
+                                    <ShieldAlert className="w-4 h-4 text-rose-600" />
+                                    BLOCKED — Exposed in {hibpProbeResult.count.toLocaleString('en-US')} known data breaches
+                                  </>
+                                ) : hibpProbeResult.checked ? (
+                                  <>
+                                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                    SAFE — 0 known breaches found
+                                  </>
+                                ) : (
+                                  <>
+                                    <AlertCircle className="w-4 h-4 text-amber-600" />
+                                    Fail-open: {hibpProbeResult.reason || 'API unreachable'}
+                                  </>
+                                )}
+                              </span>
+                              <span className="font-mono text-[10px] opacity-80">
+                                {hibpProbeResult.responseTimeMs}ms
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-black/10 font-mono text-[10.5px]">
+                              <div>
+                                <span className="block font-sans text-[10px] uppercase tracking-wide opacity-70">Sent to HIBP (5 chars)</span>
+                                <span className="font-bold">{hibpProbeResult.prefix || '—'}</span>
+                              </div>
+                              <div>
+                                <span className="block font-sans text-[10px] uppercase tracking-wide opacity-70">Matched Locally (35 chars)</span>
+                                <span className="truncate block">{hibpProbeResult.maskedSuffix || 'Kept private'}</span>
+                              </div>
+                              <div>
+                                <span className="block font-sans text-[10px] uppercase tracking-wide opacity-70">Padded Range Returned</span>
+                                <span>{hibpProbeResult.rangeEntries.toLocaleString('en-US')} hashes</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

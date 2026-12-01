@@ -15,6 +15,7 @@ const {
   normalizeInstitutionalEmail,
   resolveStudentInstitutionIdentity
 } = require('../utils/institutionalIdentity');
+const { enforcePasswordNotBreached } = require('../utils/pwnedPasswords');
 
 const router = express.Router();
 const MAX_LIMIT = 100;
@@ -279,6 +280,22 @@ router.post(
       if (!AccountModel) {
         return res.status(400).json({ success: false, message: 'Unsupported account role' });
       }
+
+      const breachCheck = await enforcePasswordNotBreached({
+        password,
+        req,
+        actor: {
+          userId: req.user.userId,
+          role: req.user.role,
+          userModel: getAuditActorModel(req.user.role),
+          targetType: 'user'
+        },
+        context: 'admin_user_creation'
+      });
+      if (breachCheck.blocked) {
+        return res.status(breachCheck.status).json(breachCheck.payload);
+      }
+
       createdAccountModel = AccountModel;
       const passwordHash = await bcrypt.hash(password, 12);
       const user = await AccountModel.create(role === 'student' ? {
@@ -426,6 +443,23 @@ router.put(
       }
       if (password !== undefined && lookup.role === 'superadmin' && password.length < 12) {
         return res.status(400).json({ success: false, message: 'Superadmin passwords must be at least 12 characters' });
+      }
+      if (password !== undefined) {
+        const breachCheck = await enforcePasswordNotBreached({
+          password,
+          req,
+          actor: {
+            userId: req.user.userId,
+            role: req.user.role,
+            userModel: getAuditActorModel(req.user.role),
+            targetType: 'user',
+            targetId: existingUser._id
+          },
+          context: 'admin_user_password_update'
+        });
+        if (breachCheck.blocked) {
+          return res.status(breachCheck.status).json(breachCheck.payload);
+        }
       }
 
       const currentStudentNumber = existingUser.institutionId || existingUser.studentNumber;

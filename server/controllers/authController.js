@@ -25,8 +25,13 @@ const {
 const {
   passwordResetRequestLimiter,
   passwordResetVerifyLimiter,
-  changePasswordLimiter
+  changePasswordLimiter,
+  passwordBreachCheckLimiter
 } = require('../middleware/transactionRateLimiter');
+const {
+  checkPwnedPassword,
+  enforcePasswordNotBreached
+} = require('../utils/pwnedPasswords');
 
 const router = express.Router();
 const GOOGLE_ALLOWED_DOMAINS = new Set([
@@ -241,6 +246,39 @@ router.delete('/sessions', async (req, res) => {
   return res.json({ success: true, message: 'Logout successful' });
 });
 
+// Live privacy-preserving HIBP k-anonymity password breach pre-check (never stores or logs plaintext password)
+router.post('/passwords/check-breach', passwordBreachCheckLimiter, async (req, res) => {
+  try {
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || password.length < 8 || password.length > 256) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be between 8 and 256 characters.'
+      });
+    }
+
+    const result = await checkPwnedPassword(password);
+    return res.json({
+      success: true,
+      data: {
+        checked: result.checked,
+        enabled: result.enabled,
+        pwned: result.pwned,
+        count: result.count,
+        prefix: result.prefix,
+        rangeEntries: result.rangeEntries,
+        padded: result.padded,
+        cached: result.cached,
+        failOpen: result.failOpen,
+        responseTimeMs: result.responseTimeMs
+      }
+    });
+  } catch (error) {
+    console.error('HIBP password breach pre-check error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to check password breach status.' });
+  }
+});
+
 router.post('/passwords', authenticateToken, changePasswordLimiter, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
@@ -288,6 +326,22 @@ router.post('/passwords', authenticateToken, changePasswordLimiter, async (req, 
           message: 'New password must be different from your current password.'
         });
       }
+    }
+
+    const breachCheck = await enforcePasswordNotBreached({
+      password: newPassword,
+      req,
+      actor: {
+        userId: account._id,
+        role: req.user.role,
+        userModel: getAccountModelName(req.user.role),
+        targetType: 'account',
+        targetId: account._id
+      },
+      context: 'in_session_password_change'
+    });
+    if (breachCheck.blocked) {
+      return res.status(breachCheck.status).json(breachCheck.payload);
     }
 
     account.passwordHash = await bcrypt.hash(newPassword, 12);
@@ -510,6 +564,23 @@ router.post('/password-resets', async (req, res) => {
 
     const AccountModel = getAccountModel(authorization.role);
     if (!AccountModel) return res.status(400).json({ success: false, message: 'Invalid password-reset verification' });
+
+    const breachCheck = await enforcePasswordNotBreached({
+      password: newPassword,
+      req,
+      actor: {
+        userId: authorization.userId,
+        role: authorization.role,
+        userModel: getAccountModelName(authorization.role),
+        targetType: 'account',
+        targetId: authorization.userId
+      },
+      context: 'email_password_reset'
+    });
+    if (breachCheck.blocked) {
+      return res.status(breachCheck.status).json(breachCheck.payload);
+    }
+
     const updated = await AccountModel.findOneAndUpdate(
       {
         _id: authorization.userId,

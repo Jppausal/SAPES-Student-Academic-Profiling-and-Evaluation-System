@@ -49,7 +49,8 @@ const CATEGORY_ACTIONS = {
     'DATABASE_BACKUP_EXPORTED',
     'DATABASE_BACKUP_RESTORED',
     'PASSWORD_CHANGED',
-    'PASSWORD_RESET'
+    'PASSWORD_RESET',
+    'PASSWORD_BREACH_BLOCKED'
   ],
   USER_MANAGEMENT: [
     'ROLE_PERMISSIONS_UPDATED',
@@ -94,6 +95,7 @@ const USER_ACTIVITY_CATEGORIES = {
     'USER_LOGOUT',
     'PASSWORD_CHANGED',
     'PASSWORD_RESET',
+    'PASSWORD_BREACH_BLOCKED',
     'USER_STATUS_UPDATED',
     'ACCOUNT_STATUS_UPDATED',
     'USER_CREATED'
@@ -186,6 +188,18 @@ function formatHumanReadableActivity(log, currentUser) {
       const ep = details.endpoint ? ` on ${details.endpoint}` : '';
       const ipPart = details.ip ? ` from IP ${details.ip}` : '';
       description = `Security filter blocked a suspicious query/operator injection attempt${op}${ep}${ipPart}.`;
+      break;
+    }
+    case 'PASSWORD_BREACH_BLOCKED': {
+      category = 'Security';
+      isSecuritySensitive = true;
+      title = 'Breached Password Blocked (HIBP)';
+      const countText = typeof details.breachCount === 'number'
+        ? `${details.breachCount.toLocaleString('en-US')} known data breaches`
+        : 'known data breaches';
+      const prefixPart = details.sha1Prefix ? ` [SHA-1 prefix ${details.sha1Prefix}]` : '';
+      const contextPart = details.context ? ` during ${String(details.context).replace(/_/g, ' ')}` : '';
+      description = `Have I Been Pwned k-anonymity guard rejected a compromised password found in ${countText}${contextPart}${prefixPart}.`;
       break;
     }
     case 'EMERGENCY_BACKUP_CREATED': {

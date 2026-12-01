@@ -36,6 +36,7 @@ import {
   verifyPasswordReset
 } from '../../lib/api';
 import { UserRole } from '../../types';
+import { PasswordBreachCheck } from '../common/PasswordBreachCheck';
 
 interface UserSettingsModalProps {
   username: string;
@@ -619,6 +620,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ username, 
                     </span>
                   </div>
 
+                  <PasswordBreachCheck password={newPassword} minLength={8} compact />
+
                   <div className="pt-2">
                     <button
                       type="submit"
@@ -692,6 +695,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ username, 
                               placeholder="New password (at least 8 chars)"
                               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
                             />
+                            <PasswordBreachCheck password={resetNewPassword} minLength={8} compact />
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-medium text-slate-700">Confirm New Password</label>

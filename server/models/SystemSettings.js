@@ -19,6 +19,9 @@ module.exports = mongoose.model('SystemSettings', new mongoose.Schema({
       enabled: { type: Boolean, default: true },
       customApiKey: { type: String, default: '' }
     },
+    hibpPwnedPasswords: {
+      enabled: { type: Boolean, default: true }
+    },
     cloudinary: {
       enabled: { type: Boolean, default: true }
     },

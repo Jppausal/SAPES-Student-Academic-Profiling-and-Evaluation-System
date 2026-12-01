@@ -3,6 +3,7 @@ import { useEmailAvailability } from '../../hooks/useEmailAvailability';
 import React, { useState } from 'react';
 import { confirmPasswordReset, requestPasswordReset, verifyPasswordReset } from '../../lib/api';
 import { AuthLayout } from './AuthLayout';
+import { PasswordBreachCheck } from '../../components/common/PasswordBreachCheck';
 
 const inputClass = 'w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-100';
 const labelClass = 'mb-2 block text-sm font-medium text-slate-700';
@@ -86,6 +87,10 @@ export const ForgotPasswordPage: React.FC<{ onBack: () => void }> = ({ onBack })
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="At least 8 characters"
                 className={inputClass}
+              />
+              <PasswordBreachCheck
+                password={password}
+                minLength={8}
               />
             </div>
           </>
