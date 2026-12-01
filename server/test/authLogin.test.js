@@ -99,7 +99,7 @@ const mockAccountCollections = (accounts, queries = []) => {
   }
 };
 
-test('student login authenticates from the Student collection', async (t) => {
+test('student login accepts username and email but not a student ID as a separate login alias', async (t) => {
   const originalFindOnes = Object.fromEntries(
     Object.entries(accountModels).map(([role, AccountModel]) => [role, AccountModel.findOne])
   );
@@ -159,11 +159,33 @@ test('student login authenticates from the Student collection', async (t) => {
     query.$or?.some((condition) => condition.email === '2021301234@student.buksu.edu.ph')
   ));
 
+  lookupQueries.length = 0;
+  const usernameResponse = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'juandelacruz', password: 'student123' })
+  });
+  assert.equal(usernameResponse.status, 200);
+  assert.equal((await usernameResponse.json()).user.role, 'student');
+  assert.ok(lookupQueries.some((query) =>
+    query.$or?.some((condition) => condition.username === 'juandelacruz')
+  ));
+  assert.ok(lookupQueries.every((query) =>
+    query.$or?.every((condition) => condition.institutionId === undefined && condition.studentNumber === undefined)
+  ));
+
+  const studentIdResponse = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: '2021301234', password: 'student123' })
+  });
+  assert.equal(studentIdResponse.status, 401);
+
   studentAccount.email = '2021301234@faculty.buksu.edu.ph';
   const mismatchedAccountResponse = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: '2021301234', password: 'student123' })
+    body: JSON.stringify({ username: 'juandelacruz', password: 'student123' })
   });
   assert.equal(mismatchedAccountResponse.status, 403);
   const mismatchPayload = await mismatchedAccountResponse.json();
@@ -311,7 +333,7 @@ test('superadmin login resolves accounts from its isolated account collection', 
   assert.equal((await response.json()).user.role, 'superadmin');
 });
 
-test('login authenticates faculty by email and keeps legacy username fallback', async (t) => {
+test('login accepts faculty and student usernames or email addresses only', async (t) => {
   const originalFindOnes = Object.fromEntries(
     Object.entries(accountModels).map(([role, AccountModel]) => [role, AccountModel.findOne])
   );
@@ -322,7 +344,7 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   const accounts = [
     {
       _id: 'faculty-id',
-      username: 'faculty.cruz@faculty.buksu.edu.ph',
+      username: 'maria.cruz',
       email: 'faculty.cruz@faculty.buksu.edu.ph',
       firstName: 'Maria',
       lastName: 'Cruz',
@@ -334,7 +356,7 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
     },
     {
       _id: 'student-id',
-      username: '2021301234',
+      username: 'student.cruz',
       email: '2021301234@student.buksu.edu.ph',
       passwordHash,
       role: 'student',
@@ -379,14 +401,26 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   )));
 
   lookupQueries.length = 0;
+  const facultyUsernameResponse = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'maria.cruz', password: 'correct-password' })
+  });
+  assert.equal(facultyUsernameResponse.status, 200);
+  assert.equal((await facultyUsernameResponse.json()).user.role, 'faculty');
+  assert.ok(lookupQueries.some((query) => query.$or?.some(
+    (condition) => condition.username === 'maria.cruz'
+  )));
+
+  lookupQueries.length = 0;
   const wrongPasswordResponse = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'faculty.cruz@faculty.buksu.edu.ph', password: 'wrong-password' })
+    body: JSON.stringify({ username: 'maria.cruz', password: 'wrong-password' })
   });
   assert.equal(wrongPasswordResponse.status, 401);
   assert.ok(lookupQueries.some((query) => query.$or?.some(
-    (condition) => condition.email === 'faculty.cruz@faculty.buksu.edu.ph'
+    (condition) => condition.username === 'maria.cruz'
   )));
 
   lookupQueries.length = 0;
@@ -407,6 +441,9 @@ test('login authenticates faculty by email and keeps legacy username fallback', 
   assert.ok(lookupQueries.some((query) => query.$or?.some(
     (condition) => condition.email === '2021301234@buksu.edu.ph'
   )));
+  assert.ok(lookupQueries.every((query) =>
+    query.$or?.every((condition) => condition.institutionId === undefined && condition.studentNumber === undefined)
+  ));
 });
 
 test('Google student sign-in creates an enrolled account from the verified identity', async (t) => {

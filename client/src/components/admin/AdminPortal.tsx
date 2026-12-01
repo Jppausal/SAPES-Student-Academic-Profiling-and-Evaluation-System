@@ -45,15 +45,19 @@ export const AdminPortal: React.FC = () => {
 
   // User search
   const [userSearch, setUserSearch] = useState('');
+  const [selectedAccountType, setSelectedAccountType] = useState<'student' | 'faculty'>('student');
   const operationalUsers = users.filter((u) => u.role === 'student' || u.role === 'faculty');
-  const filteredUsers = operationalUsers.filter((u) => {
+  const studentUsers = operationalUsers.filter((u) => u.role === 'student');
+  const facultyUsers = operationalUsers.filter((u) => u.role === 'faculty');
+  const accountTypeUsers = selectedAccountType === 'student' ? studentUsers : facultyUsers;
+  const accountTypeLabel = selectedAccountType === 'student' ? 'Student' : 'Faculty';
+  const filteredUsers = accountTypeUsers.filter((u) => {
     const q = userSearch.toLowerCase();
     return (
       !q ||
       (u.fullName || '').toLowerCase().includes(q) ||
       (u.username || '').toLowerCase().includes(q) ||
-      (u.email || '').toLowerCase().includes(q) ||
-      (u.role || '').toLowerCase().includes(q)
+      (u.email || '').toLowerCase().includes(q)
     );
   });
 
@@ -164,32 +168,60 @@ export const AdminPortal: React.FC = () => {
       {/* TAB 1: USERS & ACCESS CONTROL */}
       {activeTab === 'settings' && <AdminSettings scope="admin" />}
       {activeTab === 'users' && (
-        <div className="admin-page-stack" role="tabpanel">
+        <div className="admin-page-stack">
           {userActionError && (
             <p role="alert" className="admin-alert admin-alert-error">
               {userActionError}
             </p>
           )}
-          <section className="admin-panel admin-toolbar" aria-label="User account search">
+          <div className="admin-tabs" role="group" aria-label="Filter accounts by type">
+            <button
+              type="button"
+              aria-pressed={selectedAccountType === 'student'}
+              className={`admin-tab ${selectedAccountType === 'student' ? 'is-active' : ''}`}
+              onClick={() => setSelectedAccountType('student')}
+            >
+              <GraduationCap aria-hidden="true" />
+              <span>Students</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                {studentUsers.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={selectedAccountType === 'faculty'}
+              className={`admin-tab ${selectedAccountType === 'faculty' ? 'is-active' : ''}`}
+              onClick={() => setSelectedAccountType('faculty')}
+            >
+              <Users aria-hidden="true" />
+              <span>Faculty</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                {facultyUsers.length}
+              </span>
+            </button>
+          </div>
+          <section className="admin-panel admin-toolbar" aria-label={`${accountTypeLabel} account search`}>
             <div className="admin-search-control">
               <Search />
-              <label htmlFor="admin-user-search" className="sr-only">Search user accounts</label>
+              <label htmlFor="admin-user-search" className="sr-only">
+                Search {accountTypeLabel.toLowerCase()} accounts
+              </label>
               <input
                 id="admin-user-search"
                 type="text"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search user accounts by name, username, email, or role..."
+                placeholder={`Search ${accountTypeLabel.toLowerCase()} accounts by name, username, or email...`}
               />
             </div>
             <span className="admin-count">
-              Total Accounts: <strong className="text-slate-900">{operationalUsers.length}</strong>
+              {accountTypeLabel} Accounts: <strong className="text-slate-900">{accountTypeUsers.length}</strong>
             </span>
           </section>
 
           <section className="admin-panel overflow-hidden">
             <div className="admin-table-wrap">
-              <table className="admin-table" aria-label="Authorized user accounts">
+              <table className="admin-table" aria-label={`${accountTypeLabel} accounts`}>
                 <thead>
                   <tr>
                     <th className="py-3 px-4">User Details</th>
@@ -298,8 +330,16 @@ export const AdminPortal: React.FC = () => {
                     <tr>
                       <td colSpan={6} className="admin-empty-state">
                         <Users />
-                        <strong>No matching accounts</strong>
-                        <span>Try a different name, email, username, or role.</span>
+                        <strong>
+                          {userSearch
+                            ? `No matching ${accountTypeLabel.toLowerCase()} accounts`
+                            : `No ${accountTypeLabel.toLowerCase()} accounts yet`}
+                        </strong>
+                        <span>
+                          {userSearch
+                            ? 'Try a different name, email, or username.'
+                            : `Create a ${accountTypeLabel.toLowerCase()} account to get started.`}
+                        </span>
                       </td>
                     </tr>
                   )}

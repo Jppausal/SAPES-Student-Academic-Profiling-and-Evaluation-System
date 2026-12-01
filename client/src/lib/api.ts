@@ -379,6 +379,16 @@ export interface AcademicTermRecord {
   majorSubjectGwa?: number | null;
 }
 
+export interface ClarificationNote {
+  id: string;
+  text: string;
+  createdAt: string;
+  replies: Array<{
+    text: string;
+    createdAt: string;
+  }>;
+}
+
 export interface StudentReport {
   student: {
     institutionId: string;
@@ -488,6 +498,7 @@ export interface StudentReport {
     reasons: string[];
     remarks?: string;
     evaluatedAt?: string;
+    clarificationNotes?: ClarificationNote[];
     faculty?: { username?: string; role?: string } | null;
     facultyId?: { username?: string; role?: string } | string | null;
   } | null;
@@ -689,7 +700,13 @@ export interface FacultyStudentWorkspace {
       emergencyContactNumber?: string;
       lastUpdated?: string | null;
     };
-    academicStatus: { currentStatus?: string; isOnProbation: boolean };
+    academicStatus: {
+      currentStatus?: string;
+      isOnProbation: boolean;
+      probationReason?: string;
+      statusRemarks?: string;
+      effectiveDate?: string;
+    };
     yearLevel: number | string | null;
     section: string;
     enrollmentStatus: string;
@@ -708,6 +725,7 @@ export interface FacultyStudentWorkspace {
     reasons: string[];
     remarks?: string;
     evaluatedAt?: string;
+    clarificationNotes?: ClarificationNote[];
   } | null;
   statusHistory: Array<{
     status: string;
@@ -996,7 +1014,13 @@ export async function saveAcademicRecord(
   institutionId: string,
   record: AcademicTermRecord
 ) {
-  const response = await request<{ success: true; data: AcademicTermRecord }>(
+  const response = await request<{
+    success: true;
+    data: AcademicTermRecord & {
+      academicStatus: FacultyStudentWorkspace['student']['academicStatus'];
+      majorSubjectGwa: number;
+    };
+  }>(
     `/api/students/${encodeURIComponent(institutionId)}/academic-records`,
     {
       method: 'PUT',
@@ -1125,6 +1149,23 @@ export async function fetchMyStudentReport() {
     '/api/me/student/report'
   );
   return response.data;
+}
+
+export async function submitClarificationNote(institutionId: string, text: string) {
+  return request<{ success: true; data: { note: ClarificationNote } }>(`/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function replyToClarificationNote(institutionId: string, noteId: string, text: string) {
+  return request<{ success: true; data: { note: ClarificationNote } }>(
+    `/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification/${encodeURIComponent(noteId)}/replies`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }
+  );
 }
 
 export async function saveStudentEvaluation(

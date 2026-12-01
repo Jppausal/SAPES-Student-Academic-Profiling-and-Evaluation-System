@@ -33,6 +33,22 @@ const facultyEvaluationSchema = new mongoose.Schema(
     evaluatedAt: {
       type: Date,
       default: Date.now
+    },
+
+    clarificationNotes: {
+      type: [{
+        text: { type: String, trim: true, required: true },
+        createdAt: { type: Date, default: Date.now },
+        replies: {
+          type: [{
+            text: { type: String, trim: true, required: true },
+            facultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'FacultyUser', required: true },
+            createdAt: { type: Date, default: Date.now }
+          }],
+          default: []
+        }
+      }],
+      default: []
     }
   },
   {

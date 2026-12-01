@@ -11,7 +11,9 @@ import {
   HeartPulse,
   MessageSquareText,
   Plus,
+  RefreshCw,
   Save,
+  Send,
   Trash2,
   UserRound,
 } from 'lucide-react';
@@ -20,10 +22,12 @@ import {
   CourseEvaluationProgress,
   FacultyStudentWorkspace,
   fetchFacultyStudentWorkspace,
+  replyToClarificationNote,
   saveFacultyCourseEvaluation,
   saveStudentEvaluation,
 } from '../../lib/api';
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
+import { isAtRiskAcademicGrade } from '../../utils/academicGrade';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
 import { useRecordLock } from '../../hooks/useRecordLock';
@@ -156,6 +160,9 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [clarificationReplyDrafts, setClarificationReplyDrafts] = useState<Record<string, string>>({});
+  const [replyingToClarification, setReplyingToClarification] = useState('');
+  const [refreshingClarifications, setRefreshingClarifications] = useState(false);
 
   // Strict 2PL Concurrency Locking Hook (backend-managed release & auto-takeover)
   const {
@@ -277,6 +284,43 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
       setError(requestError instanceof Error ? requestError.message : 'Unable to save the enrollment evaluation.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const submitClarificationReply = async (noteId: string) => {
+    const text = clarificationReplyDrafts[noteId]?.trim() || '';
+    if (!text) return;
+
+    setReplyingToClarification(noteId);
+    setError('');
+    setMessage('');
+    try {
+      await replyToClarificationNote(institutionId, noteId, text);
+      const updatedWorkspace = await fetchFacultyStudentWorkspace(institutionId);
+      setWorkspace(updatedWorkspace);
+      setDraft(updatedWorkspace.courseEvaluation);
+      setClarificationReplyDrafts((current) => ({ ...current, [noteId]: '' }));
+      setMessage('Reply saved and sent to the student.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to send the clarification reply.');
+    } finally {
+      setReplyingToClarification('');
+    }
+  };
+
+  const refreshClarificationRequests = async () => {
+    setRefreshingClarifications(true);
+    setError('');
+    setMessage('');
+    try {
+      const updatedWorkspace = await fetchFacultyStudentWorkspace(institutionId);
+      setWorkspace(updatedWorkspace);
+      setDraft(updatedWorkspace.courseEvaluation);
+      setMessage('Clarification requests refreshed.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to refresh clarification requests.');
+    } finally {
+      setRefreshingClarifications(false);
     }
   };
 
@@ -643,6 +687,74 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
           </p>
           <p className="mt-3 text-sm font-semibold text-slate-700">Remarks</p>
           <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{workspace.facultyEvaluation.remarks?.trim() || 'No remarks provided.'}</p>
+          {(workspace.facultyEvaluation.evaluationStatus === 'not_eligible' || (workspace.facultyEvaluation.clarificationNotes || []).length > 0) && (
+            <div className="mt-4 border-t border-slate-200 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-slate-700">Student clarification requests</h4>
+                <button
+                  type="button"
+                  onClick={() => void refreshClarificationRequests()}
+                  disabled={refreshingClarifications}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${refreshingClarifications ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  {refreshingClarifications ? 'Refreshing…' : 'Refresh'}
+                </button>
+              </div>
+              {(workspace.facultyEvaluation.clarificationNotes || []).length === 0
+                ? <p className="mt-2 text-xs text-slate-500">No clarification requests have been submitted yet.</p>
+                : <ul className="mt-2 space-y-2">
+                {workspace.facultyEvaluation.clarificationNotes?.map((note, index) => (
+                  <li key={note.id || `${note.createdAt}-${index}`} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
+                    <p className="text-[11px] font-bold text-amber-900">Student question</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{note.text}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">{profileDate(note.createdAt)}</p>
+                    {(note.replies || []).map((reply, replyIndex) => (
+                      <div key={`${reply.createdAt}-${replyIndex}`} className="mt-3 border-l-2 border-brand-300 pl-3">
+                        <p className="text-[11px] font-bold text-brand-800">Faculty reply</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{reply.text}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">{profileDate(reply.createdAt)}</p>
+                      </div>
+                    ))}
+                    {note.id && (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void submitClarificationReply(note.id);
+                        }}
+                        className="mt-3 space-y-2 border-t border-amber-200 pt-3"
+                      >
+                        <label htmlFor={`faculty-clarification-reply-${note.id}`} className="block text-xs font-semibold text-slate-700">
+                          Reply to student
+                        </label>
+                        <textarea
+                          id={`faculty-clarification-reply-${note.id}`}
+                          value={clarificationReplyDrafts[note.id] || ''}
+                          onChange={(event) => setClarificationReplyDrafts((current) => ({ ...current, [note.id]: event.target.value }))}
+                          maxLength={1000}
+                          rows={2}
+                          required
+                          placeholder="Write a response to the student's question..."
+                          className="block w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-500">{(clarificationReplyDrafts[note.id] || '').length}/1000</span>
+                          <button
+                            type="submit"
+                            disabled={replyingToClarification === note.id || !(clarificationReplyDrafts[note.id] || '').trim()}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                            {replyingToClarification === note.id ? 'Sending…' : 'Send reply'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>}
+            </div>
+          )}
         </div>}
 
         {evaluationOpen && <div className="mt-4 space-y-4">
@@ -849,7 +961,7 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2"><h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3><span className="text-[10px] font-semibold text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(term).overallGwa)} · Major {formatAcademicGwa(resolvePeriodGwas(term).majorSubjectGwa)}</span></div>
                 <div className="overflow-x-auto"><table className="w-full min-w-[550px] text-left text-xs"><thead className="border-y border-slate-200 text-[10px] uppercase text-slate-500"><tr><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Prerequisite check</th></tr></thead><tbody className="divide-y divide-slate-100">{term.subjects.map((subject) => {
                   const passed = subject.grade > 0 && subject.grade <= 3 && subject.status.toLowerCase() !== 'dropped';
-                  return <tr key={subject.subjectCode}><td className="px-3 py-2"><span className="font-mono font-semibold">{subject.subjectCode}</span><span className="ml-2 text-slate-700">{subject.subjectName}</span></td><td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td><td className="px-3 py-2">{subject.units}</td><td className="px-3 py-2 font-semibold">{subject.grade.toFixed(2)}</td><td className="px-3 py-2"><span className={`rounded px-2 py-1 text-[10px] font-bold ${passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{passed ? 'Met' : 'Outstanding'}</span></td></tr>;
+                  return <tr key={subject.subjectCode}><td className="px-3 py-2"><span className="font-mono font-semibold">{subject.subjectCode}</span><span className="ml-2 text-slate-700">{subject.subjectName}</span></td><td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td><td className="px-3 py-2">{subject.units}</td><td className="px-3 py-2"><span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade.toFixed(2)}</span></td><td className="px-3 py-2"><span className={`rounded px-2 py-1 text-[10px] font-bold ${passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{passed ? 'Met' : 'Outstanding'}</span></td></tr>;
                 })}</tbody></table></div>
               </section>
             ))}

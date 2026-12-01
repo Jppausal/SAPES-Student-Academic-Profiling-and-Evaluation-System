@@ -188,14 +188,15 @@ test('student report uses the authenticated student account document', async t =
   const evaluation = {
     evaluationStatus: 'eligible',
     reasons: ['Requirements met'],
-    remarks: 'Ready for enrollment'
+    remarks: 'Ready for enrollment',
+    clarificationNotes: []
   };
   t.mock.method(FacultyEvaluation, 'findOne', filter => {
     assert.equal(filter.studentId, 'account');
     return {
       sort() { return this; },
       select(fields) {
-        assert.equal(fields, '-_id evaluationStatus reasons remarks evaluatedAt');
+        assert.equal(fields, '-_id evaluationStatus reasons remarks evaluatedAt clarificationNotes');
         return this;
       },
       lean: async () => evaluation

@@ -7,6 +7,7 @@ const FacultyUser = require('../models/FacultyUser');
 const RolePermission = require('../models/RolePermission');
 const SessionToken = require('../models/SessionToken');
 const Student = require('../models/Student');
+const CourseEvaluation = require('../models/CourseEvaluation');
 const FacultyEvaluation = require('../models/FacultyEvaluation');
 const facultyEvaluationRoutes = require('../routes/facultyEvaluationRoutes');
 
@@ -128,4 +129,68 @@ test('department dashboard returns synchronized metrics and rejects another prog
     { headers }
   );
   assert.equal(otherProgramResponse.status, 403);
+});
+
+test('limits a regular faculty roster to its assigned department', async (t) => {
+  const originalSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'faculty-roster-scope-test-secret';
+  t.after(() => {
+    if (originalSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalSecret;
+  });
+
+  const program = 'Bachelor of Information Technology';
+  t.mock.method(FacultyUser, 'findById', () => queryResult({
+    username: 'faculty-it',
+    role: 'faculty',
+    accountStatus: 'active',
+    department: 'Information Technology',
+    isVerifiedEnrollmentOfficer: false
+  }));
+  t.mock.method(SessionToken, 'findOne', () => queryResult({ _id: 'faculty-session-id' }));
+  t.mock.method(RolePermission, 'findOne', () => queryResult(null));
+  let studentLookupCount = 0;
+  t.mock.method(Student, 'find', (filter) => {
+    studentLookupCount += 1;
+    assert.deepEqual(filter, {
+      $and: [
+        { accountStatus: 'active', 'classification.program': program },
+        { 'classification.program': program }
+      ]
+    });
+    return {
+      sort() { return this; },
+      lean: async () => []
+    };
+  });
+  t.mock.method(CourseEvaluation, 'find', () => {
+    assert.fail('course evaluations should not be queried for an empty roster');
+  });
+
+  const app = express();
+  app.use('/api/faculty-evaluations', facultyEvaluationRoutes);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const token = jwt.sign({
+    tokenType: 'access',
+    jti: 'faculty-roster-scope-session',
+    userId: 'faculty-document-id',
+    role: 'faculty',
+    department: 'Information Technology',
+    isVerifiedEnrollmentOfficer: false
+  }, process.env.JWT_SECRET);
+  const headers = { Authorization: `Bearer ${token}` };
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api/faculty-evaluations/roster`;
+  const otherProgramResponse = await fetch(`${baseUrl}?program=Automotive%20Technology`, { headers });
+  assert.equal(otherProgramResponse.status, 403);
+  assert.equal(studentLookupCount, 0);
+
+  const assignedProgramResponse = await fetch(
+    `${baseUrl}?program=${encodeURIComponent(program)}`,
+    { headers }
+  );
+  assert.equal(assignedProgramResponse.status, 200);
+  assert.equal(studentLookupCount, 1);
 });

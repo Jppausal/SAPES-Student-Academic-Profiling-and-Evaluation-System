@@ -13,11 +13,16 @@ const { validateAndNormalizeAcademicRecord } = require('../utils/academicRecord'
 const { calculateMajorSubjectGwa, calculateOverallGwa, withAcademicGwas, getLatestAcademicPeriod } = require('../utils/academicCalculations');
 const { DAYS, isTime, findScheduleConflicts } = require('../utils/scheduleConflicts');
 const { buildStudentSearchFilter } = require('../utils/studentSearch');
-const { getAcademicStatus } = require('../utils/academicStatus');
+const { getAcademicStatus, syncMajorGwaProbation } = require('../utils/academicStatus');
 const { getAccountModelName } = require('../utils/accountCollections');
 const { getActiveAcademicPeriod } = require('../utils/academicPeriodSettings');
 const { processBulkStudentImport } = require('../utils/bulkStudentImport');
-const { DEPARTMENTS, buildStudentDepartmentFilter, getEnrollmentOfficerDepartment } = require('../utils/departmentAccess');
+const {
+  DEPARTMENTS,
+  buildStudentDepartmentFilter,
+  getAssignedFacultyDepartment,
+  getEnrollmentOfficerDepartment
+} = require('../utils/departmentAccess');
 const { syncDepartmentMetrics } = require('../utils/departmentMetrics');
 const {
   bulkImportLimiter,
@@ -52,7 +57,7 @@ router.put('/:institutionId/classifications', authenticateToken, authorizeRoles(
     const profileUpdate = validateAndNormalizeStudentProfile({ classification: req.body?.classification }, { allowClassification: true });
     if (profileUpdate.error) return res.status(400).json({ success: false, message: profileUpdate.error });
     const filter = buildStudentDepartmentFilter(req.user, { institutionId: req.params.institutionId });
-    if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+    if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
     const assignedDepartment = getEnrollmentOfficerDepartment(req.user);
     const targetProgram = profileUpdate.value.classification.program;
     if (assignedDepartment && targetProgram !== undefined && targetProgram !== assignedDepartment.program) {
@@ -84,7 +89,7 @@ router.post('/:institutionId/schedule-conflicts', authenticateToken, authorizeRo
     const meetings = req.body?.meetings;
     if (!Array.isArray(meetings) || meetings.length < 1 || meetings.some((meeting) => !meeting || !DAYS.includes(meeting.dayOfWeek) || !isTime(meeting.startTime) || !isTime(meeting.endTime) || meeting.startTime >= meeting.endTime)) return res.status(400).json({ success: false, message: 'Provide valid meeting day and time ranges.' });
     const filter = buildStudentDepartmentFilter(req.user, { institutionId: req.params.institutionId });
-    if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+    if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
     const student = await Student.findOne(filter, { religiousInformation: 1, classification: 1 }).lean();
     if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
     const activities = student.religiousInformation?.shareSpiritualSchedule ? student.religiousInformation.spiritualActivities || [] : [];
@@ -151,7 +156,7 @@ router.put(
       }
 
       const filter = buildStudentDepartmentFilter(req.user, { institutionId });
-      if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
 
       // Check pessimistic record lock compatibility
       const lockCheck = await verifyLockForWrite(
@@ -164,7 +169,7 @@ router.put(
         return res.status(lockCheck.status).json(lockCheck);
       }
 
-      const student = await Student.findOne(filter);
+      const student = await Student.findOne(filter).select('+majorGwaProbation');
 
       if (!student) {
         return res.status(404).json({
@@ -197,6 +202,7 @@ router.put(
           : undefined;
         student.academicStatus.statusRemarks = remarks;
         student.academicStatus.effectiveDate = parsedEffectiveDate;
+        student.majorGwaProbation = undefined;
         await student.save(sessionOpt);
 
         const historyDocs = await StudentStatusHistory.create(
@@ -327,7 +333,7 @@ router.put(
       }
 
       const filter = buildStudentDepartmentFilter(req.user, { institutionId });
-      if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      if (!filter) return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
 
       // Check pessimistic record lock compatibility
       const lockCheck = await verifyLockForWrite(
@@ -476,7 +482,7 @@ router.get(
       // while historical student records remain searchable to authorized staff.
       const filter = buildStudentDepartmentFilter(req.user, buildStudentSearchFilter(query));
       if (!filter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const students = await Student.find(filter, {
         institutionId: 1,
@@ -644,9 +650,9 @@ router.get(
   authorizeAnyPermission('view_student_records', 'view_reports'),
   async (req, res) => {
     try {
-      const department = getEnrollmentOfficerDepartment(req.user);
-      if (req.user.isVerifiedEnrollmentOfficer && !department) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      const department = getAssignedFacultyDepartment(req.user);
+      if (req.user.role === 'faculty' && !department) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const programs = department ? [department.program] : TECHNOLOGY_PROGRAMS;
       const departmentStudentFilter = {
@@ -778,8 +784,16 @@ router.get(
   authenticateToken,
   authorizeRoles('admin', 'faculty'),
   authorizeAnyPermission('view_reports', 'manage_users', 'submit_evaluations'),
-  async (_req, res) => {
+  async (req, res) => {
     try {
+      const department = getAssignedFacultyDepartment(req.user);
+      if (req.user.role === 'faculty' && !department) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
+      }
+
+      const studentFilter = department ? { 'classification.program': department.program } : {};
+      const studentIds = department ? await Student.distinct('_id', studentFilter) : null;
+      const relatedRecordFilter = studentIds ? { studentId: { $in: studentIds } } : {};
       const [
         totalStudents,
         ipCount,
@@ -792,14 +806,15 @@ router.get(
         yearLevelsAggregation,
         studentsWithRecords
       ] = await Promise.all([
-        Student.countDocuments({}),
-        Student.countDocuments({ 'classification.isIP': true }),
-        Student.countDocuments({ 'classification.isPWD': true }),
-        Student.countDocuments({ 'academicStatus.isOnProbation': true }),
-        Student.countDocuments({ 'classification.isShifter': true }),
-        Student.countDocuments({ 'classification.isTransferee': true }),
-        FacultyEvaluation.find({}, { studentId: 1, evaluationStatus: 1 }).lean(),
+        Student.countDocuments(studentFilter),
+        Student.countDocuments({ ...studentFilter, 'classification.isIP': true }),
+        Student.countDocuments({ ...studentFilter, 'classification.isPWD': true }),
+        Student.countDocuments({ ...studentFilter, 'academicStatus.isOnProbation': true }),
+        Student.countDocuments({ ...studentFilter, 'classification.isShifter': true }),
+        Student.countDocuments({ ...studentFilter, 'classification.isTransferee': true }),
+        FacultyEvaluation.find(relatedRecordFilter, { studentId: 1, evaluationStatus: 1 }).lean(),
         Student.aggregate([
+          { $match: studentFilter },
           {
             $group: {
               _id: '$classification.program',
@@ -811,6 +826,7 @@ router.get(
           }
         ]),
         Student.aggregate([
+          { $match: studentFilter },
           {
             $group: {
               _id: '$yearLevel',
@@ -820,6 +836,7 @@ router.get(
           { $sort: { _id: 1 } }
         ]),
         AcademicRecord.aggregate([
+          { $match: relatedRecordFilter },
           {
             $unwind: '$subjects'
           },
@@ -1402,7 +1419,7 @@ router.get(
       const { institutionId } = req.params;
       const studentFilter = buildStudentDepartmentFilter(req.user, { institutionId });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const student = await Student.findOne(
         studentFilter,
@@ -1446,12 +1463,12 @@ router.get(
   }
 );
 
-// Create or replace one academic-year/semester record (admin only)
+// Create or replace one academic-year/semester record.
 router.put(
   '/:institutionId/academic-records',
   authenticateToken,
-  authorizeRoles('admin'),
-  authorizePermission('manage_academic_records'),
+  authorizeRoles('admin', 'faculty'),
+  authorizeAnyPermission('manage_academic_records', 'submit_evaluations'),
   async (req, res) => {
     try {
       const { institutionId } = req.params;
@@ -1460,10 +1477,14 @@ router.put(
         return res.status(400).json({ success: false, message: academicRecordUpdate.error });
       }
 
+      const studentFilter = buildStudentDepartmentFilter(req.user, { institutionId });
+      if (!studentFilter) {
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
+      }
       const student = await Student.findOne(
-        { institutionId },
-        { _id: 1, institutionId: 1 }
-      ).lean();
+        studentFilter,
+        { _id: 1, institutionId: 1, academicStatus: 1, majorGwaProbation: 1 }
+      ).select('+majorGwaProbation');
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found' });
       }
@@ -1490,6 +1511,24 @@ router.put(
         }
       );
 
+      const academicRecords = await AcademicRecord.find({ studentId: student._id }).lean();
+      const majorSubjectGwa = calculateMajorSubjectGwa(academicRecords);
+      const probationUpdate = syncMajorGwaProbation(student, majorSubjectGwa);
+      if (probationUpdate?.changed) {
+        await student.save();
+      }
+      if (probationUpdate?.transition) {
+        await StudentStatusHistory.create({
+          studentId: student._id,
+          status: probationUpdate.status,
+          reason: probationUpdate.reason,
+          effectiveDate: probationUpdate.effectiveDate,
+          recordedBy: req.user.userId,
+          recordedByModel: getAccountModelName(req.user.role),
+          remarks: probationUpdate.remarks
+        });
+      }
+
       await AuditLog.create({
         userId: req.user.userId,
         userRole: req.user.role,
@@ -1501,7 +1540,9 @@ router.put(
           institutionId: student.institutionId,
           academicYear,
           semester,
-          subjectCount: subjects.length
+          subjectCount: subjects.length,
+          majorSubjectGwa,
+          probationTransition: probationUpdate?.transition || undefined
         }
       });
 
@@ -1511,7 +1552,9 @@ router.put(
         data: {
           academicYear: academicRecord.academicYear,
           semester: academicRecord.semester,
-          subjects: academicRecord.subjects
+          subjects: academicRecord.subjects,
+          academicStatus: getAcademicStatus(student),
+          majorSubjectGwa
         }
       });
     } catch (error) {
@@ -1538,7 +1581,7 @@ router.get(
       const { institutionId } = req.params;
       const studentFilter = buildStudentDepartmentFilter(req.user, { institutionId });
       if (!studentFilter) {
-        return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+        return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
       }
       const studentRecord = await Student.findOne(
         studentFilter,
@@ -1635,7 +1678,7 @@ router.get(
 
     const filter = buildStudentDepartmentFilter(req.user, { institutionId });
     if (!filter) {
-      return res.status(403).json({ success: false, message: 'No valid department is assigned to this enrollment officer' });
+      return res.status(403).json({ success: false, message: 'No valid department is assigned to this faculty account' });
     }
     const student = await Student.findOne(filter).lean();
 

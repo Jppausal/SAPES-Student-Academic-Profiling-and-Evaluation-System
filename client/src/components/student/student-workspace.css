@@ -626,6 +626,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.student-grade-pill-at-risk {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
 /* Status badge */
 .student-status {
   display: inline-flex;
@@ -3055,12 +3060,17 @@
 
 @media (max-width: 1100px) {
   .student-navbar-shell .student-top-navigation {
-    gap: 0;
+    gap: 4px;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
   }
 
   .student-top-navigation button {
     padding: 0 9px;
     font-size: 12px;
+    flex-shrink: 0;
   }
 
   .student-navbar-shell > div > div:first-child {

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const Department = require('../models/Department');
 const FacultyEvaluation = require('../models/FacultyEvaluation');
 const Student = require('../models/Student');
 const AuditLog = require('../models/AuditLog');
@@ -42,7 +43,7 @@ async function createFixture(t) {
   const studentState = {
     _id: studentDocId,
     institutionId,
-    classification: { program: 'BS Information Technology' },
+    classification: { program: 'Bachelor of Information Technology' },
     academicStatus: {
       currentStatus: 'Regular',
       isOnProbation: false
@@ -53,6 +54,13 @@ async function createFixture(t) {
   };
 
   t.mock.method(Student, 'findOne', () => query(studentState));
+  t.mock.method(Student, 'aggregate', async () => [{
+    totalStudents: 1,
+    evaluatedProfiles: 1,
+    pendingEnrollmentDecisions: 0,
+    profilesAwaitingEvaluation: 0
+  }]);
+  t.mock.method(Department, 'findOneAndUpdate', () => query({ code: 'IT' }));
   t.mock.method(SessionToken, 'findOne', () => query({ _id: 'session' }));
   t.mock.method(RolePermission, 'findOne', () =>
     query({
@@ -97,7 +105,13 @@ async function createFixture(t) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${jwt.sign(
-          { tokenType: 'access', userId: facultyId, role, jti: 'test' },
+          {
+            tokenType: 'access',
+            userId: facultyId,
+            role,
+            ...(role === 'faculty' ? { department: 'Information Technology' } : {}),
+            jti: 'test'
+          },
           process.env.JWT_SECRET
         )}`
       },
