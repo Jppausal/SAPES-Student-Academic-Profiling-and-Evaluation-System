@@ -1,6 +1,38 @@
-import { StudentIdentity } from '../lib/api';
+interface StudentProfileCompletionSource {
+  personalInformation?: {
+    firstName?: string;
+    lastName?: string;
+    birthDate?: string;
+    sex?: string;
+    citizenship?: string;
+  };
+  contactInformation?: {
+    mobileNumber?: string;
+    alternateEmail?: string;
+    institutionalEmail?: string;
+  };
+  addresses?: {
+    presentAddress?: Record<string, string>;
+    homeAddress?: Record<string, string>;
+  };
+  educationalBackground?: {
+    previousSchool?: string;
+    seniorHigh?: string;
+  };
+  classification?: {
+    program?: string;
+    studentType?: string;
+  };
+  religiousInformation?: {
+    religion?: string;
+  };
+  healthInformation?: {
+    emergencyContactName?: string;
+    emergencyContactNumber?: string;
+  };
+}
 
-export const calculateStudentProfileCompletion = (identity: StudentIdentity) => {
+export const calculateStudentProfileCompletion = (identity: StudentProfileCompletionSource) => {
   const personal = identity.personalInformation;
   const contact = identity.contactInformation;
   const addresses = identity.addresses;
