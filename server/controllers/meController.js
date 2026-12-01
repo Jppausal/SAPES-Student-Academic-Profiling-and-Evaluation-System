@@ -263,7 +263,7 @@ router.get(
         ).sort({ academicYear: -1, semester: -1 }).lean(),
         FacultyEvaluation.findOne({ studentId: student._id })
           .sort({ evaluatedAt: -1 })
-          .select('-_id evaluationStatus reasons remarks evaluatedAt')
+          .select('-_id evaluationStatus reasons remarks evaluatedAt clarificationNotes')
           .lean(),
         StudentStatusHistory.find(
           { studentId: student._id },
@@ -281,7 +281,21 @@ router.get(
         data: {
           student: safeStudent,
           academicRecords: academicRecordsWithGwa,
-          facultyEvaluation,
+          facultyEvaluation: facultyEvaluation ? {
+            evaluationStatus: facultyEvaluation.evaluationStatus,
+            reasons: facultyEvaluation.reasons || [],
+            remarks: facultyEvaluation.remarks || '',
+            evaluatedAt: facultyEvaluation.evaluatedAt,
+            clarificationNotes: (facultyEvaluation.clarificationNotes || []).map((note) => ({
+              id: String(note._id),
+              text: note.text,
+              createdAt: note.createdAt,
+              replies: (note.replies || []).map((reply) => ({
+                text: reply.text,
+                createdAt: reply.createdAt
+              }))
+            }))
+          } : null,
           overallGwa,
           majorSubjectGwa,
           latestAcademicPeriod: getLatestAcademicPeriod(academicRecords),

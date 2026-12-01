@@ -211,7 +211,7 @@ export const FacultyEvaluationPage: React.FC<FacultyEvaluationPageProps> = ({ in
             </div>
           ) : !loading && visibleRoster.length > 0 ? (
             <div className="mb-4 grid gap-2 sm:grid-cols-2">
-              {visibleRoster.slice(0, 4).map((student) => {
+              {visibleRoster.map((student) => {
                 const isEvaluated = evaluatedStudents.some((evaluated) => evaluated.institutionId === student.institutionId);
                 return (
                   <button
