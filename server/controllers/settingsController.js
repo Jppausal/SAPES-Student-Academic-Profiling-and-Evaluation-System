@@ -20,6 +20,7 @@ const { updateEnvVariable, removeEnvVariable } = require('../utils/envConfig');
 const { sendCredentialMfaCode } = require('../utils/email');
 const { validateCredential, verifyCredentialLive } = require('../utils/credentialValidator');
 const { checkPwnedPassword } = require('../utils/pwnedPasswords');
+const { lookupIpGeolocation, isValidIpAddress } = require('../utils/ipGeolocation');
 const {
   credentialVerifyLimiter,
   mfaSendLimiter
@@ -216,7 +217,7 @@ router.post('/credential-mfa-requests', mfaSendLimiter, async (req, res) => {
 router.post('/credential-verifications', credentialVerifyLimiter, async (req, res) => {
   try {
     const { integration, customKey, customSecretKey, useActive } = req.body || {};
-    const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator', 'hibpPwnedPasswords'];
+    const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator', 'hibpPwnedPasswords', 'ipGeolocation'];
 
     if (!integration || !allowedIntegrations.includes(integration)) {
       return res.status(400).json({
@@ -225,8 +226,8 @@ router.post('/credential-verifications', credentialVerifyLimiter, async (req, re
       });
     }
 
-    if (integration === 'hibpPwnedPasswords') {
-      const report = await verifyCredentialLive('hibpPwnedPasswords');
+    if (integration === 'hibpPwnedPasswords' || integration === 'ipGeolocation') {
+      const report = await verifyCredentialLive(integration);
       return res.json({
         success: true,
         data: report
@@ -297,6 +298,34 @@ router.post('/hibp-test', credentialVerifyLimiter, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message || 'Unable to run HIBP k-anonymity inspection.'
+    });
+  }
+});
+
+// Interactive Superadmin Live IP Geolocation & Threat Context Inspector
+router.post('/ip-geo-test', credentialVerifyLimiter, async (req, res) => {
+  try {
+    const rawIp = typeof req.body?.ip === 'string' ? req.body.ip.trim() : '';
+    if (rawIp && !isValidIpAddress(rawIp)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide a valid IPv4 or IPv6 address (or leave blank to detect the current public IP).'
+      });
+    }
+
+    const result = await lookupIpGeolocation(rawIp, {
+      bypassSettingCheck: true,
+      bypassCache: true
+    });
+
+    return res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Unable to run IP geolocation lookup.'
     });
   }
 });

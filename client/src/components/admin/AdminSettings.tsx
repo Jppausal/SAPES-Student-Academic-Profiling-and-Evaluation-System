@@ -6,8 +6,10 @@ import {
   sendCredentialMfa,
   verifyIntegrationCredential,
   inspectHibpPassword,
+  inspectIpGeolocation,
   type CredentialVerificationResult,
   type PasswordBreachCheckResult,
+  type IpGeolocationInspectResult,
   type IntegrationSettings,
   type IntegrationName,
   fetchActiveAcademicPeriod,
@@ -39,6 +41,8 @@ import {
   Zap,
   ShieldAlert,
   Search,
+  Globe,
+  MapPin,
 } from 'lucide-react';
 
 const descriptions: Record<IntegrationName, { title: string; description: string }> = {
@@ -66,6 +70,11 @@ const descriptions: Record<IntegrationName, { title: string; description: string
     title: 'Have I Been Pwned (Breached Password Guard)',
     description:
       'Blocks compromised passwords from known data breaches during password changes, resets, and account creation using privacy-preserving SHA-1 k-anonymity with Add-Padding (only the first 5 hash characters are transmitted; no API key required).',
+  },
+  ipGeolocation: {
+    title: 'IP Geolocation & Login Threat Context (ipwho.is)',
+    description:
+      'Enriches security audit logs (logins, rate-limit lockouts, blocked injection attempts, and breached password blocks) with City, Region, Country, ISP, and Philippine geo-fence risk flags via ipwho.is. Zero API key required with automatic fail-open.',
   },
   cloudinary: {
     title: 'Cloudinary',
@@ -137,6 +146,12 @@ export function AdminSettings({
   const [hibpProbing, setHibpProbing] = useState(false);
   const [hibpProbeResult, setHibpProbeResult] = useState<PasswordBreachCheckResult | null>(null);
   const [hibpProbeError, setHibpProbeError] = useState('');
+
+  // Live IP Geolocation Inspector State
+  const [ipGeoInput, setIpGeoInput] = useState('');
+  const [ipGeoProbing, setIpGeoProbing] = useState(false);
+  const [ipGeoResult, setIpGeoResult] = useState<IpGeolocationInspectResult | null>(null);
+  const [ipGeoError, setIpGeoError] = useState('');
 
   useEffect(() => {
     if (mfaCooldown <= 0) return;
@@ -266,6 +281,24 @@ export function AdminSettings({
       setHibpProbeError(err instanceof Error ? err.message : 'Failed to inspect password against HIBP.');
     } finally {
       setHibpProbing(false);
+    }
+  };
+
+  const handleRunIpGeoProbe = async (overrideIp?: string) => {
+    const candidateIp = (overrideIp !== undefined ? overrideIp : ipGeoInput).trim();
+    if (overrideIp !== undefined) {
+      setIpGeoInput(overrideIp);
+    }
+    setIpGeoProbing(true);
+    setIpGeoError('');
+    try {
+      const res = await inspectIpGeolocation(candidateIp);
+      setIpGeoResult(res);
+    } catch (err) {
+      setIpGeoResult(null);
+      setIpGeoError(err instanceof Error ? err.message : 'Failed to look up IP geolocation.');
+    } finally {
+      setIpGeoProbing(false);
     }
   };
 
@@ -754,7 +787,7 @@ export function AdminSettings({
           </p>
           {!settings && !error && <p role="status">Loading app settings…</p>}
           {settings &&
-            (['googleAuth', 'recaptcha', 'smtp', 'passwordGenerator', 'hibpPwnedPasswords'] as IntegrationName[]).map((name) => {
+            (['googleAuth', 'recaptcha', 'smtp', 'passwordGenerator', 'hibpPwnedPasswords', 'ipGeolocation'] as IntegrationName[]).map((name) => {
               const setting = settings?.integrations?.[name] ?? {
                 enabled: true,
                 configured: true,
@@ -1027,6 +1060,190 @@ export function AdminSettings({
                                 <span>{hibpProbeResult.rangeEntries.toLocaleString('en-US')} hashes</span>
                               </div>
                             </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* IP Geolocation (ipwho.is) Connectivity & Live Threat Inspector */}
+                  {name === 'ipGeolocation' && (
+                    <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                            Zero-Key API
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                            <Globe className="w-3 h-3" />
+                            HTTPS · ipwho.is · PH Geo-Fence
+                          </span>
+                          {activeTestResults[name] && (
+                            activeTestResults[name]?.valid ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                Active &amp; Working{typeof activeTestResults[name]?.details?.responseTimeMs === 'number' ? ` (${activeTestResults[name]?.details?.responseTimeMs}ms)` : ''}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-help" title={activeTestResults[name]?.message}>
+                                <AlertCircle className="w-3 h-3 text-rose-600 dark:text-rose-400" />
+                                Connection Error
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleTestActiveKey('ipGeolocation')}
+                          disabled={activeTesting[name]}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 rounded-md shadow-2xs transition-colors disabled:opacity-50 self-start sm:self-auto shrink-0"
+                        >
+                          {activeTesting[name] ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Zap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          )}
+                          {activeTesting[name] ? 'Testing...' : 'Test Connection'}
+                        </button>
+                      </div>
+
+                      {activeTestResults[name] && (
+                        <div className={`p-2 rounded-md border text-[11px] flex items-start gap-1.5 ${
+                          activeTestResults[name]?.valid
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}>
+                          {activeTestResults[name]?.valid ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                          )}
+                          <span className="flex-1 leading-snug">{activeTestResults[name]?.message}</span>
+                        </div>
+                      )}
+
+                      {/* Live IP Geolocation & Risk Inspector */}
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-sky-600" />
+                            Live IP Geolocation &amp; Geo-Fence Inspector
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={ipGeoProbing}
+                              onClick={() => void handleRunIpGeoProbe('')}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+                            >
+                              Detect My Public IP
+                            </button>
+                            <button
+                              type="button"
+                              disabled={ipGeoProbing}
+                              onClick={() => void handleRunIpGeoProbe('8.8.8.8')}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors disabled:opacity-50"
+                            >
+                              Foreign IP (8.8.8.8)
+                            </button>
+                            <button
+                              type="button"
+                              disabled={ipGeoProbing}
+                              onClick={() => void handleRunIpGeoProbe('1.1.1.1')}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors disabled:opacity-50"
+                            >
+                              Cloudflare (1.1.1.1)
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={ipGeoInput}
+                            onChange={(e) => setIpGeoInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleRunIpGeoProbe();
+                              }
+                            }}
+                            placeholder="Enter IPv4/IPv6 (e.g. 8.8.8.8) or leave blank for current public IP"
+                            className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={ipGeoProbing}
+                            onClick={() => void handleRunIpGeoProbe()}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 shrink-0"
+                          >
+                            {ipGeoProbing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                            {ipGeoProbing ? 'Resolving…' : 'Inspect IP'}
+                          </button>
+                        </div>
+
+                        {ipGeoError && (
+                          <p className="text-[11px] text-rose-600">{ipGeoError}</p>
+                        )}
+
+                        {ipGeoResult && (
+                          <div className={`rounded-lg border p-2.5 space-y-2 text-[11px] ${
+                            !ipGeoResult.resolved
+                              ? 'bg-amber-50/80 border-amber-200 text-amber-900'
+                              : ipGeoResult.riskLevel === 'elevated'
+                                ? 'bg-amber-50/90 border-amber-300 text-amber-950'
+                                : 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                          }`}>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-bold flex items-center gap-1.5">
+                                {ipGeoResult.resolved ? (
+                                  <>
+                                    <span>{ipGeoResult.flag || '🌐'}</span>
+                                    <span>{ipGeoResult.summary}</span>
+                                    <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                      ipGeoResult.riskLevel === 'elevated'
+                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                        : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    }`}>
+                                      {ipGeoResult.riskLabel || 'Verified'}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <AlertCircle className="w-4 h-4 text-amber-600" />
+                                    <span>{ipGeoResult.reason || 'Unable to resolve IP location'}</span>
+                                  </>
+                                )}
+                              </span>
+                              <span className="font-mono text-[10px] opacity-80">
+                                {ipGeoResult.resolvedIp || ipGeoResult.ip} · {ipGeoResult.responseTimeMs}ms
+                              </span>
+                            </div>
+
+                            {ipGeoResult.resolved && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-black/10 text-[10.5px]">
+                                <div>
+                                  <span className="block text-[10px] uppercase tracking-wide opacity-70">Network / ISP</span>
+                                  <span className="font-semibold block truncate" title={ipGeoResult.isp}>
+                                    {ipGeoResult.isp || 'Unknown ISP'}{ipGeoResult.asn ? ` (AS${ipGeoResult.asn})` : ''}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="block text-[10px] uppercase tracking-wide opacity-70">Timezone</span>
+                                  <span className="font-mono">
+                                    {ipGeoResult.timezone || '—'}{ipGeoResult.utcOffset ? ` (UTC${ipGeoResult.utcOffset})` : ''}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="block text-[10px] uppercase tracking-wide opacity-70">Coordinates</span>
+                                  <span className="font-mono">
+                                    {ipGeoResult.latitude !== null && ipGeoResult.longitude !== null
+                                      ? `${ipGeoResult.latitude}, ${ipGeoResult.longitude}`
+                                      : '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

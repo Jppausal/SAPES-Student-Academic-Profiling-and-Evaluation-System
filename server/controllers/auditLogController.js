@@ -169,13 +169,17 @@ function formatHumanReadableActivity(log, currentUser) {
   let category = 'General';
   let isSecuritySensitive = false;
   let deviceInfo = null;
+  const geo = details.geo && typeof details.geo === 'object' && details.geo.summary
+    ? details.geo
+    : null;
+  const geoSuffix = geo?.summary ? ` · ${geo.summary}` : '';
 
   switch (log.action) {
     case 'LOGIN_RATE_LIMITED': {
       category = 'Security';
       isSecuritySensitive = true;
       title = 'Login Spam Lockout';
-      const ipPart = details.ip ? ` from IP ${details.ip}` : '';
+      const ipPart = details.ip ? ` from IP ${details.ip}${geoSuffix}` : '';
       const dur = details.lockoutDurationSeconds ? `${Math.round(details.lockoutDurationSeconds / 60)} minutes` : '2 minutes';
       description = `Login was temporarily locked for ${dur}${ipPart} due to excessive failed attempts.`;
       break;
@@ -186,7 +190,7 @@ function formatHumanReadableActivity(log, currentUser) {
       title = 'Injection Attack Blocked';
       const op = details.offendingKey ? ` (${details.offendingKey})` : '';
       const ep = details.endpoint ? ` on ${details.endpoint}` : '';
-      const ipPart = details.ip ? ` from IP ${details.ip}` : '';
+      const ipPart = details.ip ? ` from IP ${details.ip}${geoSuffix}` : '';
       description = `Security filter blocked a suspicious query/operator injection attempt${op}${ep}${ipPart}.`;
       break;
     }
@@ -245,7 +249,7 @@ function formatHumanReadableActivity(log, currentUser) {
       isSecuritySensitive = true;
       title = 'Sign In';
       const devSummary = details.summary || (details.browser && details.os ? `${details.browser} on ${details.os}` : '');
-      const ipPart = details.ip ? ` (${details.ip})` : '';
+      const ipPart = details.ip ? ` (${details.ip}${geoSuffix})` : '';
       const method = details.method === 'google' ? ' via Google authentication' : '';
 
       if (isActor) {
@@ -632,7 +636,8 @@ function formatHumanReadableActivity(log, currentUser) {
     category,
     actor: actorLabel,
     isSecuritySensitive,
-    deviceInfo
+    deviceInfo,
+    geo
   };
 }
 

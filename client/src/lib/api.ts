@@ -60,6 +60,22 @@ export interface SessionUser {
   isVerifiedEnrollmentOfficer?: boolean;
 }
 
+export interface ApiAuditGeoInfo {
+  resolvedIp?: string;
+  isLocalFallback?: boolean;
+  city?: string;
+  region?: string;
+  country?: string;
+  countryCode?: string;
+  flag?: string;
+  isp?: string;
+  asn?: number | null;
+  timezone?: string;
+  summary?: string;
+  riskLevel?: 'normal' | 'elevated' | 'unknown';
+  riskLabel?: string;
+}
+
 export interface ApiAuditLog {
   _id?: string;
   userId: { username: string; role: 'student' | 'faculty' | 'admin' | 'superadmin' } | null;
@@ -80,6 +96,7 @@ export interface ApiAuditLog {
     ip?: string;
     summary?: string;
   } | null;
+  geo?: ApiAuditGeoInfo | null;
   details: Record<string, unknown> | unknown;
 }
 
@@ -1165,6 +1182,7 @@ export type IntegrationName =
   | 'smtp'
   | 'passwordGenerator'
   | 'hibpPwnedPasswords'
+  | 'ipGeolocation'
   | 'cloudinary'
   | 'psgcCloud';
 export interface IntegrationSettingItem {
@@ -1304,6 +1322,44 @@ export async function inspectHibpPassword(password: string): Promise<PasswordBre
     {
       method: 'POST',
       body: JSON.stringify({ password }),
+    }
+  );
+  return response.data;
+}
+
+export interface IpGeolocationInspectResult {
+  resolved: boolean;
+  enabled: boolean;
+  ip: string;
+  resolvedIp?: string;
+  isLocalFallback?: boolean;
+  type?: string;
+  city?: string;
+  region?: string;
+  country?: string;
+  countryCode?: string;
+  flag?: string;
+  isp?: string;
+  asn?: number | null;
+  timezone?: string;
+  utcOffset?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  summary: string;
+  riskLevel?: 'normal' | 'elevated' | 'unknown';
+  riskLabel?: string;
+  cached?: boolean;
+  failOpen?: boolean;
+  responseTimeMs: number;
+  reason?: string;
+}
+
+export async function inspectIpGeolocation(ip = ''): Promise<IpGeolocationInspectResult> {
+  const response = await request<{ success: true; data: IpGeolocationInspectResult }>(
+    '/api/settings/ip-geo-test',
+    {
+      method: 'POST',
+      body: JSON.stringify({ ip }),
     }
   );
   return response.data;

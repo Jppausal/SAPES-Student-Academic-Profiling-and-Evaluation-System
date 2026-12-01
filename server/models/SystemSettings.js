@@ -22,6 +22,9 @@ module.exports = mongoose.model('SystemSettings', new mongoose.Schema({
     hibpPwnedPasswords: {
       enabled: { type: Boolean, default: true }
     },
+    ipGeolocation: {
+      enabled: { type: Boolean, default: true }
+    },
     cloudinary: {
       enabled: { type: Boolean, default: true }
     },
