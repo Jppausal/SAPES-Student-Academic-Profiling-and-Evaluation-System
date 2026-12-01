@@ -1,11 +1,12 @@
 const { OAuth2Client } = require('google-auth-library');
 const { verifyHibpConnectivity } = require('./pwnedPasswords');
+const { verifyIpGeolocationConnectivity } = require('./ipGeolocation');
 
 /**
  * Actively probes and verifies an integration credential against the service provider.
  * Returns a structured report object with diagnostic details, latency, and status.
  *
- * @param {string} integration - 'googleAuth' | 'passwordGenerator' | 'recaptcha' | 'hibpPwnedPasswords'
+ * @param {string} integration - 'googleAuth' | 'passwordGenerator' | 'recaptcha' | 'hibpPwnedPasswords' | 'ipGeolocation'
  * @param {string} customKey - The primary credential (Client ID, API Key, or Site Key)
  * @param {string} [customSecretKey] - Optional secret key (for reCAPTCHA)
  * @returns {Promise<{ valid: boolean, status: string, message: string, details?: object }>}
@@ -13,6 +14,9 @@ const { verifyHibpConnectivity } = require('./pwnedPasswords');
 async function verifyCredentialLive(integration, customKey, customSecretKey = '') {
   if (integration === 'hibpPwnedPasswords') {
     return verifyHibpConnectivity();
+  }
+  if (integration === 'ipGeolocation') {
+    return verifyIpGeolocationConnectivity();
   }
 
   if (!customKey || typeof customKey !== 'string' || !customKey.trim()) {

@@ -6,6 +6,8 @@ import {
   Download,
   Eye,
   Filter,
+  Globe,
+  MapPin,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -484,6 +486,27 @@ export const SystemAuditLogsView: React.FC = () => {
                       <div className="text-xs text-slate-700 leading-relaxed font-normal">
                         {readableRecord}
                       </div>
+                      {(() => {
+                        const logDetails = (log.details && typeof log.details === 'object' ? log.details : {}) as Record<string, any>;
+                        const geo = log.geo || logDetails.geo;
+                        if (!geo || !geo.summary) return null;
+                        const isForeign = geo.riskLevel === 'elevated';
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-700">
+                              <MapPin className="h-3 w-3 text-sky-600 shrink-0" />
+                              <span>{geo.flag ? `${geo.flag} ` : ''}{geo.summary}</span>
+                              {geo.isp ? <span className="text-slate-400">· {geo.isp}</span> : null}
+                            </span>
+                            {isForeign && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                <Globe className="h-2.5 w-2.5" />
+                                {geo.riskLabel || 'Foreign IP'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="text-right">
                       <button
@@ -600,6 +623,50 @@ export const SystemAuditLogsView: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            {(() => {
+              const logDetails = (selectedLog.details && typeof selectedLog.details === 'object' ? selectedLog.details : {}) as Record<string, any>;
+              const geo = selectedLog.geo || logDetails.geo;
+              if (!geo || !geo.summary) return null;
+              const isForeign = geo.riskLevel === 'elevated';
+              return (
+                <div className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                  isForeign ? 'border-amber-300 bg-amber-50/70' : 'border-sky-200 bg-sky-50/60'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-sky-600" />
+                      IP Geolocation Context (ipwho.is)
+                    </span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                      isForeign
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    }`}>
+                      {geo.riskLabel || 'Domestic'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
+                    <div>
+                      <span className="text-slate-500">Location: </span>
+                      <strong>{geo.flag ? `${geo.flag} ` : ''}{geo.summary}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">ISP: </span>
+                      <strong>{geo.isp || 'Unknown'}{geo.asn ? ` (AS${geo.asn})` : ''}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Resolved IP: </span>
+                      <span className="font-mono">{geo.resolvedIp || logDetails.ip || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Timezone: </span>
+                      <span className="font-mono">{geo.timezone || '—'}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div>
               <h5 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
