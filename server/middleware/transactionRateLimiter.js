@@ -294,6 +294,17 @@ const studentProfileUpdateLimiter = createTransactionRateLimiter({
   message: 'Profile update limit reached. Please wait before updating profile information again.'
 });
 
+// 12. HIBP Pwned Password Live Pre-Check: max 40 checks per 1 min per user/IP
+const passwordBreachCheckLimiter = createTransactionRateLimiter({
+  name: 'PASSWORD_BREACH_CHECK',
+  windowMs: 60 * 1000,
+  max: Number(process.env.RATE_LIMIT_HIBP_CHECK_MAX) || 40,
+  lockoutMs: 60 * 1000,
+  keyGenerator: (req) => req.user?.userId || getClientIp(req),
+  auditOnLimit: false,
+  message: 'Too many password breach check requests. Please pause a moment before checking again.'
+});
+
 module.exports = {
   createTransactionRateLimiter,
   resetAllTransactionRateLimits,
@@ -307,5 +318,6 @@ module.exports = {
   evaluationSubmitLimiter,
   enrollmentApprovalLimiter,
   studentStatusUpdateLimiter,
-  studentProfileUpdateLimiter
+  studentProfileUpdateLimiter,
+  passwordBreachCheckLimiter
 };

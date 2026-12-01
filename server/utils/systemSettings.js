@@ -4,6 +4,7 @@ const defaults = {
   recaptcha: false,
   smtp: true,
   passwordGenerator: true,
+  hibpPwnedPasswords: true,
   cloudinary: true,
   psgcCloud: true
 };
@@ -82,6 +83,7 @@ function configuration(record) {
         Number(process.env.SMTP_PORT || 587) <= 65535
     ),
     passwordGenerator: true,
+    hibpPwnedPasswords: true,
     cloudinary: Boolean(
       process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
       process.env.CLOUDINARY_API_KEY?.trim() &&
@@ -167,6 +169,15 @@ async function readSettings(options = {}) {
         item.hasKey = Boolean(process.env.SMTP_HOST?.trim());
         item.isCustomized = false;
         item.keyLabel = '';
+        item.canCustomize = false;
+      }
+    } else if (name === 'hibpPwnedPasswords') {
+      if (isAdmin) {
+        item.maskedKey = '';
+        item.maskedDefaultKey = '';
+        item.hasKey = false;
+        item.isCustomized = false;
+        item.keyLabel = 'Zero-Key API (k-Anonymity)';
         item.canCustomize = false;
       }
     } else if (name === 'cloudinary') {

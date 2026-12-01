@@ -41,6 +41,8 @@ const mapActionToCategory = (action: string): string => {
     case 'USER_LOGIN':
     case 'USER_LOGOUT':
     case 'LOGIN_RATE_LIMITED':
+    case 'INJECTION_ATTEMPT_BLOCKED':
+    case 'PASSWORD_BREACH_BLOCKED':
     case 'PASSWORD_CHANGED':
     case 'PASSWORD_RESET':
       return 'SECURITY';
@@ -111,6 +113,10 @@ const actionToReadableTitle = (action: string): string => {
       return 'Password Changed';
     case 'PASSWORD_RESET':
       return 'Password Reset';
+    case 'PASSWORD_BREACH_BLOCKED':
+      return 'Breached Password Blocked (HIBP)';
+    case 'INJECTION_ATTEMPT_BLOCKED':
+      return 'Injection Attempt Blocked';
     case 'STUDENT_PROFILE_UPDATED':
       return 'Profile Updated';
     case 'UPDATE_STUDENT_CLASSIFICATION':
@@ -194,6 +200,18 @@ const formatAuditRecordDescription = (log: ApiAuditLog): string => {
       return `${actor} changed their account password.`;
     case 'PASSWORD_RESET':
       return `${actor} successfully reset account password using email verification.`;
+    case 'PASSWORD_BREACH_BLOCKED': {
+      const count = typeof details.breachCount === 'number'
+        ? `${details.breachCount.toLocaleString('en-US')} known data breaches`
+        : 'known data breaches';
+      const prefix = details.sha1Prefix ? ` [SHA-1 prefix ${details.sha1Prefix}]` : '';
+      return `Have I Been Pwned k-anonymity guard blocked a compromised password found in ${count}${prefix}.`;
+    }
+    case 'INJECTION_ATTEMPT_BLOCKED': {
+      const op = details.offendingKey ? ` (${details.offendingKey})` : '';
+      const ip = details.ip ? ` from IP ${details.ip}` : '';
+      return `Security filter blocked a suspicious injection attempt${op}${ip}.`;
+    }
     case 'STUDENT_PROFILE_UPDATED': {
       const studentId = details.institutionId || log.userId?.username || 'student';
       return `Updated profile information for Student ${studentId}.`;

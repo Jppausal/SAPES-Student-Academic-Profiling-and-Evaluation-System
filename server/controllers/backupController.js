@@ -32,6 +32,7 @@ router.get('/', async (_req, res) => {
         action: {
           $in: [
             'INJECTION_ATTEMPT_BLOCKED',
+            'PASSWORD_BREACH_BLOCKED',
             'EMERGENCY_BACKUP_CREATED',
             'DATABASE_BACKUP_EXPORTED',
             'DATABASE_BACKUP_RESTORED'

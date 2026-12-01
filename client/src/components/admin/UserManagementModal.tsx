@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { TECHNOLOGY_PROGRAMS } from '../../lib/academicPrograms';
 import { generateApiPassword, fetchIntegrationSettings } from '../../lib/api';
+import { PasswordBreachCheck } from '../common/PasswordBreachCheck';
 
 const FACULTY_DEPARTMENTS = [
   { code: 'IT', name: 'Information Technology', label: 'Information Technology (IT)' },
@@ -773,6 +774,13 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
               </span>
             )}
           </div>
+          {password && (
+            <PasswordBreachCheck
+              password={password}
+              minLength={role === 'superadmin' ? 12 : 8}
+              compact
+            />
+          )}
         </div>
 
         {/* Account Status */}

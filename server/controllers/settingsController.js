@@ -19,6 +19,7 @@ const { generatePassword } = require('../utils/passwordGenerator');
 const { updateEnvVariable, removeEnvVariable } = require('../utils/envConfig');
 const { sendCredentialMfaCode } = require('../utils/email');
 const { validateCredential, verifyCredentialLive } = require('../utils/credentialValidator');
+const { checkPwnedPassword } = require('../utils/pwnedPasswords');
 const {
   credentialVerifyLimiter,
   mfaSendLimiter
@@ -215,12 +216,20 @@ router.post('/credential-mfa-requests', mfaSendLimiter, async (req, res) => {
 router.post('/credential-verifications', credentialVerifyLimiter, async (req, res) => {
   try {
     const { integration, customKey, customSecretKey, useActive } = req.body || {};
-    const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator'];
+    const allowedIntegrations = ['googleAuth', 'recaptcha', 'passwordGenerator', 'hibpPwnedPasswords'];
 
     if (!integration || !allowedIntegrations.includes(integration)) {
       return res.status(400).json({
         success: false,
         message: 'Invalid or unsupported integration specified for credential verification.'
+      });
+    }
+
+    if (integration === 'hibpPwnedPasswords') {
+      const report = await verifyCredentialLive('hibpPwnedPasswords');
+      return res.json({
+        success: true,
+        data: report
       });
     }
 
@@ -260,6 +269,34 @@ router.post('/credential-verifications', credentialVerifyLimiter, async (req, re
     return res.status(500).json({
       success: false,
       message: error.message || 'Credential verification encountered an internal error.'
+    });
+  }
+});
+
+// Interactive Superadmin k-Anonymity Breach Inspector (never logs or stores candidate password)
+router.post('/hibp-test', credentialVerifyLimiter, async (req, res) => {
+  try {
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || !password.length || password.length > 256) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide a sample password (1-256 characters) to inspect via HIBP k-anonymity.'
+      });
+    }
+
+    const result = await checkPwnedPassword(password, {
+      bypassSettingCheck: true,
+      bypassCache: true
+    });
+
+    return res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Unable to run HIBP k-anonymity inspection.'
     });
   }
 });
