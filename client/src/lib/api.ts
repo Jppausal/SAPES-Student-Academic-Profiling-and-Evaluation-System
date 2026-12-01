@@ -341,6 +341,16 @@ export interface AcademicTermRecord {
   majorSubjectGwa?: number | null;
 }
 
+export interface ClarificationNote {
+  id: string;
+  text: string;
+  createdAt: string;
+  replies: Array<{
+    text: string;
+    createdAt: string;
+  }>;
+}
+
 export interface StudentReport {
   student: {
     institutionId: string;
@@ -450,6 +460,7 @@ export interface StudentReport {
     reasons: string[];
     remarks?: string;
     evaluatedAt?: string;
+    clarificationNotes?: ClarificationNote[];
     faculty?: { username?: string; role?: string } | null;
     facultyId?: { username?: string; role?: string } | string | null;
   } | null;
@@ -676,6 +687,7 @@ export interface FacultyStudentWorkspace {
     reasons: string[];
     remarks?: string;
     evaluatedAt?: string;
+    clarificationNotes?: ClarificationNote[];
   } | null;
   statusHistory: Array<{
     status: string;
@@ -1102,10 +1114,20 @@ export async function fetchMyStudentReport() {
 }
 
 export async function submitClarificationNote(institutionId: string, text: string) {
-  return request(`/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification`, {
+  return request<{ success: true; data: { note: ClarificationNote } }>(`/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification`, {
     method: 'POST',
     body: JSON.stringify({ text }),
   });
+}
+
+export async function replyToClarificationNote(institutionId: string, noteId: string, text: string) {
+  return request<{ success: true; data: { note: ClarificationNote } }>(
+    `/api/faculty-evaluations/students/${encodeURIComponent(institutionId)}/clarification/${encodeURIComponent(noteId)}/replies`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }
+  );
 }
 
 export async function saveStudentEvaluation(

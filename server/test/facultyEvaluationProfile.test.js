@@ -102,7 +102,13 @@ test('faculty workspace returns the complete student profile including medical d
     evaluationStatus: 'eligible',
     reasons: [],
     remarks: 'Ready for enrollment.',
-    evaluatedAt: new Date('2026-10-22T08:00:00.000Z')
+    evaluatedAt: new Date('2026-10-22T08:00:00.000Z'),
+    clarificationNotes: [{
+      _id: 'clarification-note-id',
+      text: 'Could you explain the decision?',
+      createdAt: new Date('2026-10-23T08:00:00.000Z'),
+      replies: []
+    }]
   });
   StudentStatusHistory.find = () => queryResult([]);
   FacultyUser.findById = () => queryResult({
@@ -170,6 +176,12 @@ test('faculty workspace returns the complete student profile including medical d
     evaluationStatus: 'eligible',
     reasons: [],
     remarks: 'Ready for enrollment.',
-    evaluatedAt: '2026-10-22T08:00:00.000Z'
+    evaluatedAt: '2026-10-22T08:00:00.000Z',
+    clarificationNotes: [{
+      id: 'clarification-note-id',
+      text: 'Could you explain the decision?',
+      createdAt: '2026-10-23T08:00:00.000Z',
+      replies: []
+    }]
   });
 });
