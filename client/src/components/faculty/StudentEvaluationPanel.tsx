@@ -426,7 +426,7 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
       addLine(`${record.academicYear} · ${record.semester}`, 11, true);
       addLine(`Overall GWA: ${formatAcademicGwa(resolvePeriodGwas(record).overallGwa)} · Major GWA: ${formatAcademicGwa(resolvePeriodGwas(record).majorSubjectGwa)}`);
       record.subjects.forEach((subject) => {
-        addLine(`${subject.subjectCode} — ${subject.subjectName} · ${subject.units} units · Grade ${subject.grade.toFixed(2)} · ${formatStatusLabel(subject.status)}`);
+        addLine(`${subject.subjectCode} — ${subject.subjectName} · ${subject.units} units · Grade ${subject.grade == null ? '—' : subject.grade.toFixed(2)} · ${formatStatusLabel(subject.status)}`);
       });
       cursorY += 3;
     });
@@ -961,7 +961,7 @@ export const StudentEvaluationPanel: React.FC<StudentEvaluationPanelProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2"><h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3><span className="text-[10px] font-semibold text-slate-500">Overall {formatAcademicGwa(resolvePeriodGwas(term).overallGwa)} · Major {formatAcademicGwa(resolvePeriodGwas(term).majorSubjectGwa)}</span></div>
                 <div className="overflow-x-auto"><table className="w-full min-w-[550px] text-left text-xs"><thead className="border-y border-slate-200 text-[10px] uppercase text-slate-500"><tr><th className="px-3 py-2">Subject</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Units</th><th className="px-3 py-2">Grade</th><th className="px-3 py-2">Prerequisite check</th></tr></thead><tbody className="divide-y divide-slate-100">{term.subjects.map((subject) => {
                   const passed = subject.grade > 0 && subject.grade <= 3 && subject.status.toLowerCase() !== 'dropped';
-                  return <tr key={subject.subjectCode}><td className="px-3 py-2"><span className="font-mono font-semibold">{subject.subjectCode}</span><span className="ml-2 text-slate-700">{subject.subjectName}</span></td><td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td><td className="px-3 py-2">{subject.units}</td><td className="px-3 py-2"><span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade.toFixed(2)}</span></td><td className="px-3 py-2"><span className={`rounded px-2 py-1 text-[10px] font-bold ${passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{passed ? 'Met' : 'Outstanding'}</span></td></tr>;
+                  return <tr key={subject.subjectCode}><td className="px-3 py-2"><span className="font-mono font-semibold">{subject.subjectCode}</span><span className="ml-2 text-slate-700">{subject.subjectName}</span></td><td className="px-3 py-2">{subject.isMajor ? 'Major' : 'Non-major'}</td><td className="px-3 py-2">{subject.units}</td><td className="px-3 py-2"><span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade == null ? '—' : subject.grade.toFixed(2)}</span></td><td className="px-3 py-2"><span className={`rounded px-2 py-1 text-[10px] font-bold ${passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{passed ? 'Met' : 'Outstanding'}</span></td></tr>;
                 })}</tbody></table></div>
               </section>
             ))}

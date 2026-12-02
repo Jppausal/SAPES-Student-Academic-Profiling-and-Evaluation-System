@@ -7,7 +7,7 @@ import { AcademicSubject, AcademicTermRecord, approveStudentEnrollment, fetchFac
 import { TECHNOLOGY_PROGRAMS } from '../../lib/academicPrograms';
 import { formatAcademicGwa, resolveAcademicGwas, resolvePeriodGwas } from '../../utils/mongoAcademicGwa';
 import { formatStatusLabel } from '../../utils/formatStatusLabel';
-import { isAtRiskAcademicGrade } from '../../utils/academicGrade';
+import { isAllowedAcademicGrade, isAtRiskAcademicGrade, isMajorGwaAtRisk } from '../../utils/academicGrade';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
 import { useRecordLock } from '../../hooks/useRecordLock';
 import { RecordLockBanner } from '../common/RecordLockBanner';
@@ -101,8 +101,10 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const [editingRecord, setEditingRecord] = useState<AcademicTermRecord | null>(null);
   const [savingRecord, setSavingRecord] = useState(false);
   const [recordMessage, setRecordMessage] = useState('');
+  const [uncommittedGradeIndex, setUncommittedGradeIndex] = useState<number | null>(null);
   const [enrollmentMessage, setEnrollmentMessage] = useState('');
   const [error, setError] = useState('');
+  const [errorToast, setErrorToast] = useState('');
   const [manualSearchActive, setManualSearchActive] = useState(false);
 
   const activeLockedStudentId = step === 'student' && studentWorkspace ? studentWorkspace.student.institutionId : '';
@@ -237,6 +239,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const historicalFallbackGwas = resolveAcademicGwas(studentWorkspace?.academicRecords || []);
   const historicalOverallGwa = studentWorkspace?.overallGwa ?? historicalFallbackGwas.overallGwa;
   const majorSubjectGwa = studentWorkspace?.majorSubjectGwa ?? historicalFallbackGwas.majorSubjectGwa;
+  const majorGwaNeedsAttention = isMajorGwaAtRisk(majorSubjectGwa);
   const majorGwaTriggersProbation = Number.isFinite(majorSubjectGwa) && majorSubjectGwa >= 2.75;
   const studentIsProbationary = Boolean(
     studentWorkspace?.student.academicStatus.isOnProbation
@@ -246,9 +249,9 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   const academicSubjects = studentWorkspace?.academicRecords.flatMap((record) => record.subjects) || [];
   const totalUnits = academicSubjects.reduce((total, subject) => total + Number(subject.units || 0), 0);
   const completedSubjects = academicSubjects.filter((subject) => subject.status.toLowerCase() === 'completed').length;
-  const atRiskSubjects = studentWorkspace?.academicRecords.flatMap((record) => (
+  const majorSubjects = studentWorkspace?.academicRecords.flatMap((record) => (
     record.subjects
-      .filter((subject) => isAtRiskAcademicGrade(Number(subject.grade)))
+      .filter((subject) => subject.isMajor)
       .map((subject) => ({
         ...subject,
         academicYear: record.academicYear,
@@ -263,25 +266,87 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
       isDemo: record.isDemo,
       subjects: record.subjects.map((subject) => ({ ...subject })),
     });
+    setUncommittedGradeIndex(null);
     setRecordMessage('');
     setError('');
   };
 
   const updateEditingSubject = <K extends keyof AcademicSubject>(index: number, field: K, value: AcademicSubject[K]) => {
-    setEditingRecord((current) => current ? {
-      ...current,
-      subjects: current.subjects.map((subject, subjectIndex) => subjectIndex === index
-        ? { ...subject, [field]: value }
-        : subject),
-    } : current);
+    try {
+      setEditingRecord((current) => current ? {
+        ...current,
+        subjects: current.subjects.map((subject, subjectIndex) => {
+          if (subjectIndex !== index) return subject;
+
+          const nextSubject = { ...subject, [field]: value };
+
+          if (field === 'status') {
+            const nextStatus = String(value).toLowerCase() === 'incomplete' ? 'Incomplete' : 'Completed';
+            nextSubject.status = nextStatus;
+            if (nextStatus === 'Incomplete') {
+              nextSubject.grade = null;
+              setError('');
+              setErrorToast('');
+            }
+            return nextSubject;
+          }
+
+          if (field === 'grade') {
+            setUncommittedGradeIndex(subjectIndex);
+            if (value === null || value === undefined || value === '') {
+              nextSubject.grade = null;
+              return nextSubject;
+            }
+            const grade = Number(value);
+            if (isAllowedAcademicGrade(grade)) {
+              nextSubject.grade = grade;
+              nextSubject.status = 'Completed';
+              setError('');
+              setErrorToast('');
+            } else if (grade !== 0) {
+              nextSubject.grade = grade;
+              const message = 'Grade must be 1.00 through 5.00 in increments of 0.25.';
+              setErrorToast(message);
+              setError('');
+              window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
+            } else {
+              nextSubject.grade = null;
+            }
+          }
+
+          return nextSubject;
+        }),
+      } : current);
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : 'Unable to update this grade.');
+    }
   };
 
   const saveEditedRecord = async () => {
     if (!studentWorkspace || !editingRecord) return;
-    setSavingRecord(true);
-    setError('');
-    setRecordMessage('');
     try {
+      if (uncommittedGradeIndex !== null) {
+        setUncommittedGradeIndex(null);
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
+      const invalidGradeIndex = editingRecord.subjects.findIndex((subject) => {
+        const isIncomplete = String(subject.status || '').toLowerCase() === 'incomplete';
+        if (isIncomplete) return subject.grade !== null && subject.grade !== undefined;
+        return !isAllowedAcademicGrade(subject.grade);
+      });
+      if (invalidGradeIndex >= 0) {
+        const invalidGrade = editingRecord.subjects[invalidGradeIndex];
+        const isIncomplete = String(invalidGrade.status || '').toLowerCase() === 'incomplete';
+        const message = isIncomplete
+          ? `Invalid grade for ${invalidGrade.subjectCode || `subject ${invalidGradeIndex + 1}`}. Grade must be blank when status is Incomplete.`
+          : `Invalid grade for ${invalidGrade.subjectCode || `subject ${invalidGradeIndex + 1}`}. Grade must be 1.00 through 5.00 in increments of 0.25.`;
+        setErrorToast(message);
+        window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
+        throw new Error(message);
+      }
+      setSavingRecord(true);
+      setError('');
+      setRecordMessage('');
       const savedRecord = await saveAcademicRecord(studentWorkspace.student.institutionId, editingRecord);
       setStudentWorkspace((current) => {
         if (!current) return current;
@@ -311,9 +376,13 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
         };
       });
       setEditingRecord(null);
+      setUncommittedGradeIndex(null);
       setRecordMessage('Academic record saved.');
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Unable to save this academic record.');
+      const message = requestError instanceof Error ? requestError.message : 'Unable to save this academic record.';
+      setError('');
+      setErrorToast(message);
+      window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
     } finally {
       setSavingRecord(false);
     }
@@ -352,7 +421,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
       addLine(`${record.academicYear} - ${record.semester}`, 11, true);
       addLine(`Overall GWA: ${formatAcademicGwa(resolvePeriodGwas(record).overallGwa)} - Major GWA: ${formatAcademicGwa(resolvePeriodGwas(record).majorSubjectGwa)}`);
       record.subjects.forEach((subject) => {
-        addLine(`${subject.subjectCode} - ${subject.subjectName} - ${subject.units} units - Grade ${subject.grade.toFixed(2)} - ${formatStatusLabel(subject.status)}`);
+        addLine(`${subject.subjectCode} - ${subject.subjectName} - ${subject.units} units - Grade ${subject.grade == null ? '—' : subject.grade.toFixed(2)} - ${formatStatusLabel(subject.status)}`);
       });
       cursorY += 3;
     });
@@ -361,7 +430,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
   };
 
   const downloadAcademicMentoringReferral = () => {
-    if (!studentWorkspace || atRiskSubjects.length === 0) return;
+    if (!studentWorkspace || !majorGwaNeedsAttention) return;
     const document = new jsPDF();
     const pageWidth = document.internal.pageSize.getWidth();
     let cursorY = 20;
@@ -387,12 +456,12 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
     addLine(`${studentYearLabel} - Section ${studentSection || 'Not recorded'}`);
     cursorY += 4;
     addLine('Referral reason', 12, true);
-    addLine(`${atRiskSubjects.length} subject grade(s) of 2.75 or higher were identified as failing.`);
+    addLine(`Cumulative major-subject GWA is ${formatAcademicGwa(majorSubjectGwa)}, meeting the 2.50 academic mentoring threshold.`);
     addLine('Recommended action: Schedule academic mentoring with the student and review support needs.');
     cursorY += 4;
-    addLine('Grades requiring attention', 12, true);
-    atRiskSubjects.forEach((subject) => {
-      addLine(`${subject.academicYear} - ${subject.semester}: ${subject.subjectCode} - ${subject.subjectName} - Grade ${Number(subject.grade).toFixed(2)}`);
+    addLine('Major-subject grades', 12, true);
+    majorSubjects.forEach((subject) => {
+      addLine(`${subject.academicYear} - ${subject.semester}: ${subject.subjectCode} - ${subject.subjectName} - Grade ${subject.grade == null ? '—' : Number(subject.grade).toFixed(2)}`);
     });
     cursorY += 6;
     addLine('Referral follow-up', 12, true);
@@ -609,16 +678,16 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
               <p className="mt-1 text-xs text-slate-500">{studentYearLabel} · Section {studentSection || 'Not recorded'}</p>
             </div>
             <div className="flex flex-col items-start gap-3 sm:items-end lg:ml-auto">
-              <div className="min-w-56 rounded-lg bg-brand-700 px-4 py-3 text-white"><p className="text-[10px] font-semibold uppercase tracking-wider text-brand-200">Latest period</p><div className="mt-1 grid grid-cols-2 gap-4"><div><span className="text-[10px] text-brand-200">Overall</span><p className="text-xl font-black">{formatAcademicGwa(latestAcademicPeriod?.overallGwa)}</p></div><div><span className="text-[10px] text-brand-200">Major</span><p className="text-xl font-black">{formatAcademicGwa(latestAcademicPeriod?.majorSubjectGwa)}</p></div></div>{latestAcademicPeriod && <p className="mt-1 text-[10px] text-brand-100">{latestAcademicPeriod.academicYear} · {latestAcademicPeriod.semester}</p>}<p className="mt-2 border-t border-white/15 pt-2 text-[10px] text-brand-200">Cumulative · Overall {formatAcademicGwa(historicalOverallGwa)} · Major {formatAcademicGwa(studentWorkspace.majorSubjectGwa)}</p></div>
+              <div className="min-w-56 rounded-lg bg-brand-700 px-4 py-3 text-white"><p className="text-[10px] font-semibold uppercase tracking-wider text-brand-200">Latest period</p><div className="mt-1 grid grid-cols-2 gap-4"><div><span className="text-[10px] text-brand-200">Overall</span><p className={`text-xl font-black ${typeof latestAcademicPeriod?.overallGwa === 'number' && latestAcademicPeriod.overallGwa >= 2.5 ? 'text-red-300' : ''}`}>{formatAcademicGwa(latestAcademicPeriod?.overallGwa)}</p></div><div><span className="text-[10px] text-brand-200">Major</span><p className={`text-xl font-black ${typeof latestAcademicPeriod?.majorSubjectGwa === 'number' && latestAcademicPeriod.majorSubjectGwa >= 2.5 ? 'text-red-300' : ''}`}>{formatAcademicGwa(latestAcademicPeriod?.majorSubjectGwa)}</p></div></div>{latestAcademicPeriod && <p className="mt-1 text-[10px] text-brand-100">{latestAcademicPeriod.academicYear} · {latestAcademicPeriod.semester}</p>}<p className="mt-2 border-t border-white/15 pt-2 text-[10px] text-brand-200">Cumulative · Overall {formatAcademicGwa(historicalOverallGwa)} · Major {formatAcademicGwa(studentWorkspace.majorSubjectGwa)}</p></div>
             </div>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="text-sm font-bold text-slate-900">Academic records</h3>
-            {atRiskSubjects.length > 0 && <div role="alert" className="flex flex-col gap-3 rounded-md border border-rose-200 bg-rose-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+            {majorGwaNeedsAttention && <div role="alert" className="flex flex-col gap-3 rounded-md border border-rose-200 bg-rose-50 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-xs text-rose-900">
-                <strong className="block">Failing grades found</strong>
-                <span>{atRiskSubjects.length} subject grade(s) are 2.75 or higher. Academic mentoring is recommended.</span>
+                <strong className="block">Major-subject GWA needs attention</strong>
+                <span>Cumulative major-subject GWA is {formatAcademicGwa(majorSubjectGwa)} (threshold: 2.50). Academic mentoring is recommended.</span>
               </div>
               <button type="button" onClick={downloadAcademicMentoringReferral} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-rose-700 px-3 py-2 text-xs font-bold text-white hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700 focus-visible:ring-offset-2">
                 <Download className="h-4 w-4" aria-hidden="true" /> Download referral slip
@@ -633,7 +702,7 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
             const isEditing = editingRecord?.academicYear === term.academicYear && editingRecord.semester === term.semester;
             const displayedTerm = isEditing ? editingRecord : term;
             return (
-              <section key={`${term.academicYear}-${term.semester}`} className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <section key={`${term.academicYear}-${term.semester}`} className="rounded-md border border-slate-200 bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2.5">
                   <h3 className="text-xs font-bold text-slate-800">{term.academicYear} · {term.semester}</h3>
                   <div className="flex items-center gap-3">
@@ -643,6 +712,19 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
                     </button>}
                   </div>
                 </div>
+                {isEditing && errorToast && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="sticky top-4 z-40 mx-3 mt-3 flex max-w-xl items-start gap-3 rounded-xl border border-rose-300 bg-white px-4 py-3 text-sm font-semibold text-rose-800 shadow-xl"
+                  >
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span>{errorToast}</span>
+                    <button type="button" aria-label="Dismiss error" onClick={() => setErrorToast('')} className="ml-2 text-rose-500 hover:text-rose-700">
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
                 <div className="student-table-scroll overflow-x-auto" tabIndex={0} role="region" aria-label={`Grades for ${term.academicYear}, ${term.semester}. Scroll horizontally to view all columns`}>
                   <table className={`student-grade-table w-full ${isEditing ? 'min-w-[900px]' : 'min-w-[660px]'} text-left text-xs`}>
                   <caption className="sr-only">Grades for {term.academicYear}, {term.semester}</caption>
@@ -660,24 +742,66 @@ export const FacultyAcademicRecordsPage: React.FC<FacultyAcademicRecordsPageProp
                       <td className="student-subject-cell">{subject.subjectName}</td>
                       <td className="student-col-center student-units-cell">{subject.units}</td>
                       <td><span className={`student-type-pill ${subject.isMajor ? 'student-badge-major' : 'student-badge-nonmajor'}`}>{subject.isMajor ? 'Major' : 'Non-major'}</span></td>
-                      <td className="student-col-center"><input aria-label="Grade" required type="number" min="0" max="5" step="0.01" value={subject.grade} onChange={(event) => updateEditingSubject(index, 'grade', event.currentTarget.value === '' ? 0 : Number(event.currentTarget.value))} className="w-16 rounded border border-slate-200 px-2 py-1.5" /></td>
-                      <td><input aria-label="Status" required maxLength={50} value={subject.status} onChange={(event) => updateEditingSubject(index, 'status', event.target.value)} className="w-28 rounded border border-slate-200 px-2 py-1.5" /></td>
+                      <td className="student-col-center">
+                        <input
+                          aria-label="Grade"
+                          required={String(subject.status || '').toLowerCase() !== 'incomplete'}
+                          type="number"
+                          min="1"
+                          max="5"
+                          step="0.25"
+                          value={subject.grade ?? ''}
+                          disabled={String(subject.status || '').toLowerCase() === 'incomplete'}
+                          onChange={(event) => updateEditingSubject(index, 'grade', event.target.value === '' ? null : Number(event.target.value))}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              const isIncomplete = String(subject.status || '').toLowerCase() === 'incomplete';
+                              if (!isIncomplete && !isAllowedAcademicGrade(subject.grade)) {
+                                const message = 'Grade must be 1.00 through 5.00 in increments of 0.25.';
+                                setErrorToast(message);
+                                window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
+                                return;
+                              }
+                              setUncommittedGradeIndex((current) => current === index ? null : current);
+                              event.currentTarget.blur();
+                            }
+                          }}
+                          onBlur={() => {
+                            const isIncomplete = String(subject.status || '').toLowerCase() === 'incomplete';
+                            if (!isIncomplete && !isAllowedAcademicGrade(subject.grade)) return;
+                            setUncommittedGradeIndex((current) => current === index ? null : current);
+                          }}
+                          className="w-20 rounded border border-slate-200 px-2 py-1.5 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                        />
+                      </td>
+                      <td>
+                        <select
+                          aria-label="Status"
+                          value={String(subject.status || '').toLowerCase() === 'incomplete' ? 'Incomplete' : 'Completed'}
+                          onChange={(event) => updateEditingSubject(index, 'status', event.target.value)}
+                          className="w-32 rounded border border-slate-200 px-2 py-1.5"
+                        >
+                          <option value="Completed">Completed</option>
+                          <option value="Incomplete">Incomplete</option>
+                        </select>
+                      </td>
                     </> : <>
                       <th scope="row" className="student-code-cell">{subject.subjectCode}</th>
                       <td className="student-subject-cell">{subject.subjectName}</td>
                       <td className="student-col-center student-units-cell">{subject.units}</td>
                       <td><span className={`student-type-pill ${subject.isMajor ? 'student-badge-major' : 'student-badge-nonmajor'}`}>{subject.isMajor ? 'Major' : 'Non-major'}</span></td>
-                      <td className="student-col-center"><span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade.toFixed(2)}</span></td>
+                      <td className="student-col-center"><span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade == null ? '—' : subject.grade.toFixed(2)}</span></td>
                       <td><SubjectStatus status={subject.status} /></td>
                     </>}
                   </tr>)}</tbody>
                 </table></div>
                 {isEditing && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-3">
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => { setEditingRecord(null); setError(''); }} disabled={savingRecord} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                    <button type="button" onClick={() => { setEditingRecord(null); setUncommittedGradeIndex(null); setError(''); }} disabled={savingRecord} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                       <X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel
                     </button>
-                    <button type="button" onClick={() => void saveEditedRecord()} disabled={savingRecord} className="inline-flex items-center gap-1 rounded-md bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+                    <button type="button" onClick={() => void saveEditedRecord()} disabled={savingRecord} title={uncommittedGradeIndex !== null ? 'Press Enter to register the grade before saving' : undefined} className="inline-flex items-center gap-1 rounded-md bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
                       <Save className="h-3.5 w-3.5" aria-hidden="true" /> {savingRecord ? 'Saving…' : 'Save record'}
                     </button>
                   </div>

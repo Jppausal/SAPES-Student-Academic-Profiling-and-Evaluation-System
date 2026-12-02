@@ -444,7 +444,7 @@ export const BackendStudentSearch: React.FC<BackendStudentSearchProps> = ({
       addLine(`${record.academicYear} - ${record.semester}`, 11, true);
       addLine(`Overall GWA: ${formatAcademicGwa(resolvePeriodGwas(record).overallGwa)} - Major GWA: ${formatAcademicGwa(resolvePeriodGwas(record).majorSubjectGwa)}`);
       record.subjects.forEach((subject) => {
-        addLine(`${subject.subjectCode} - ${subject.subjectName} - ${subject.units} units - Grade ${Number(subject.grade).toFixed(2)} - ${formatStatusLabel(subject.status)}`);
+        addLine(`${subject.subjectCode} - ${subject.subjectName} - ${subject.units} units - Grade ${subject.grade == null ? '—' : Number(subject.grade).toFixed(2)} - ${formatStatusLabel(subject.status)}`);
       });
       cursorY += 3;
     });

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const allowedGrades = Array.from({ length: 17 }, (_, index) => 1 + index * 0.25);
 
 const subjectSchema = new mongoose.Schema(
   {
@@ -22,7 +23,16 @@ const subjectSchema = new mongoose.Schema(
 
     grade: {
       type: Number,
-      required: true
+      default: null,
+      validate: {
+        validator(value) {
+          if (value === null || value === undefined) {
+            return String(this.status || '').toLowerCase() === 'incomplete';
+          }
+          return allowedGrades.includes(value);
+        },
+        message: 'Grade must be 1.00 through 5.00 in increments of 0.25, or blank for Incomplete subjects'
+      }
     },
 
     isMajor: {

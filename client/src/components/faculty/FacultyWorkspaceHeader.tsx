@@ -18,7 +18,7 @@ const tabs: Array<{ page: FacultyPage; label: string; icon: typeof LayoutDashboa
 
 export const FacultyWorkspaceHeader: React.FC<FacultyWorkspaceHeaderProps> = ({ activePage, onNavigate }) => (
   <div className="student-workspace">
-    <nav className="flex w-full min-w-0 items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/15 bg-brand-900/40 px-3 py-2 backdrop-blur-sm" aria-label="Faculty workspace">
+    <nav className="flex w-full min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-clip rounded-2xl border border-white/15 bg-brand-900/40 px-3 py-2 backdrop-blur-sm [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:h-0 [&::-webkit-scrollbar]:w-0 [&::-webkit-scrollbar]:hidden" aria-label="Faculty workspace">
       {tabs.map(({ page, label, icon: Icon }) => (
         <button
           key={page}

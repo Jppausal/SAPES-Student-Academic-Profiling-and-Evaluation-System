@@ -40,7 +40,7 @@ export function AdminStudentReport({ report }: { report: StudentReport }) {
         <h4 className="font-semibold">{term.academicYear} / {term.semester}</h4>
         <p className="my-2 text-sm">Period GWA — Overall: {formatAcademicGwa(term.overallGwa)} · Major: {formatAcademicGwa(term.majorSubjectGwa)}</p>
         <div className="admin-table-wrap"><table className="admin-table"><thead><tr>{['Code', 'Subject', 'Units', 'Grade', 'Type', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-          <tbody>{term.subjects.map(subject => <tr key={subject.subjectCode}><td>{subject.subjectCode}</td><td>{subject.subjectName}</td><td>{subject.units}</td><td>{subject.grade > 0 ? <span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade.toFixed(2)}</span> : 'Ungraded'}</td><td>{subject.isMajor ? 'Major' : 'Non-major'}</td><td>{formatStatusLabel(subject.status)}</td></tr>)}</tbody>
+          <tbody>{term.subjects.map(subject => <tr key={subject.subjectCode}><td>{subject.subjectCode}</td><td>{subject.subjectName}</td><td>{subject.units}</td><td>{subject.grade != null && subject.grade > 0 ? <span className={`student-grade-pill ${isAtRiskAcademicGrade(subject.grade) ? 'student-grade-pill-at-risk' : ''}`}>{subject.grade.toFixed(2)}</span> : '—'}</td><td>{subject.isMajor ? 'Major' : 'Non-major'}</td><td>{formatStatusLabel(subject.status)}</td></tr>)}</tbody>
         </table></div>
         {term.subjects.length === 0 && <p>No subjects recorded in this period.</p>}
       </section>)}

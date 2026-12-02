@@ -61,12 +61,34 @@ const validateAndNormalizeAcademicRecord = (body) => {
     if (subjectName.error) return subjectName;
     const status = normalizeRequiredString(subject.status, `${prefix}.status`, 50);
     if (status.error) return status;
+    const normalizedStatusValue = status.value.toLowerCase() === 'incomplete'
+      ? 'Incomplete'
+      : status.value.toLowerCase() === 'completed'
+        ? 'Completed'
+        : status.value;
+    const isIncomplete = normalizedStatusValue === 'Incomplete';
 
     if (!Number.isFinite(subject.units) || subject.units <= 0 || subject.units > 30) {
       return { error: `${prefix}.units must be greater than 0 and at most 30` };
     }
-    if (!Number.isFinite(subject.grade) || subject.grade < 0 || subject.grade > 5) {
-      return { error: `${prefix}.grade must be a number from 0 to 5` };
+
+    let normalizedGrade = null;
+    if (isIncomplete) {
+      const hasGrade = subject.grade !== null && subject.grade !== undefined && subject.grade !== '';
+      if (hasGrade) {
+        return { error: `${prefix}.grade must be blank when status is Incomplete` };
+      }
+      normalizedGrade = null;
+    } else {
+      if (
+        !Number.isFinite(subject.grade)
+        || subject.grade < 1
+        || subject.grade > 5
+        || Math.abs(subject.grade * 4 - Math.round(subject.grade * 4)) > Number.EPSILON
+      ) {
+        return { error: `${prefix}.grade must be 1.00 through 5.00 in increments of 0.25` };
+      }
+      normalizedGrade = subject.grade;
     }
     if (typeof subject.isMajor !== 'boolean') {
       return { error: `${prefix}.isMajor must be a boolean` };
@@ -76,9 +98,9 @@ const validateAndNormalizeAcademicRecord = (body) => {
       subjectCode: normalizedCode,
       subjectName: subjectName.value,
       units: subject.units,
-      grade: subject.grade,
+      grade: normalizedGrade,
       isMajor: subject.isMajor,
-      status: status.value
+      status: normalizedStatusValue
     });
   }
 

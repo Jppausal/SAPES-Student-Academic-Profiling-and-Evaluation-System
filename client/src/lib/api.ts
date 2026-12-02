@@ -361,7 +361,7 @@ export interface AcademicSubject {
   subjectCode: string;
   subjectName: string;
   units: number;
-  grade: number;
+  grade: number | null;
   isMajor: boolean;
   status: string;
 }

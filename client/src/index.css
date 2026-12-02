@@ -71,7 +71,11 @@
 
 .faculty-top-navigation {
   position: relative;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.faculty-top-navigation::-webkit-scrollbar {
+  display: none;
 }
 
 .faculty-navigation-indicator {

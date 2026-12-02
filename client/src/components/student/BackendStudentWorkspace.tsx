@@ -320,7 +320,7 @@ export const BackendStudentWorkspace: React.FC<BackendStudentWorkspaceProps> = (
                                   tabIndex={gwaPrivacyShield ? 0 : undefined}
                                   title={gwaPrivacyShield ? 'Grade Shielded: Hover to reveal' : undefined}
                                 >
-                                  {subject.grade.toFixed(2)}
+                                  {subject.grade == null ? '—' : subject.grade.toFixed(2)}
                                 </span>
                               </td>
                               <td>

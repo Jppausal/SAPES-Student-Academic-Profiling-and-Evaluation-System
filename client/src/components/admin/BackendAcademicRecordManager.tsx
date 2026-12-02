@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import {
   AcademicSubject,
   AcademicTermRecord,
@@ -16,9 +16,10 @@ import { AdminStudentProfileSetup } from './AdminStudentProfileSetup';
 import { AdminStudentReport } from './AdminStudentReport';
 import { StudentProfilePhoto } from '../common/StudentProfilePhoto';
 import { BulkStudentImportModal } from './BulkStudentImportModal';
+import { isAllowedAcademicGrade } from '../../utils/academicGrade';
 
 const emptySubject = (): AcademicSubject => ({
-  subjectCode: '', subjectName: '', units: 3, grade: 0, isMajor: false, status: 'Ongoing',
+  subjectCode: '', subjectName: '', units: 3, grade: 1, isMajor: false, status: 'Completed',
 });
 
 const emptyRecord = (): AcademicTermRecord => ({ academicYear: '', semester: '', subjects: [] });
@@ -39,6 +40,7 @@ export const BackendAcademicRecordManager: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [errorToast, setErrorToast] = useState('');
   const [message, setMessage] = useState('');
   const [isBulkImportModalOpen, setIsBulkImportModalOpen] = useState(false);
 
@@ -119,21 +121,82 @@ export const BackendAcademicRecordManager: React.FC = () => {
   };
 
   const updateSubject = <K extends keyof AcademicSubject>(index: number, field: K, value: AcademicSubject[K]) => {
-    setRecord((current) => ({
-      ...current,
-      subjects: current.subjects.map((subject, subjectIndex) => subjectIndex === index ? { ...subject, [field]: value } : subject),
-    }));
+    try {
+      setRecord((current) => ({
+        ...current,
+        subjects: current.subjects.map((subject, subjectIndex) => {
+          if (subjectIndex !== index) return subject;
+
+          const nextSubject = { ...subject, [field]: value };
+
+          if (field === 'status') {
+            const nextStatus = String(value).toLowerCase() === 'incomplete' ? 'Incomplete' : 'Completed';
+            nextSubject.status = nextStatus;
+            if (nextStatus === 'Incomplete') {
+              nextSubject.grade = null;
+              setError('');
+              setErrorToast('');
+            }
+            return nextSubject;
+          }
+
+          if (field === 'grade') {
+            if (value === null || value === undefined || value === '') {
+              nextSubject.grade = null;
+              return nextSubject;
+            }
+            const grade = Number(value);
+            if (isAllowedAcademicGrade(grade)) {
+              nextSubject.grade = grade;
+              nextSubject.status = 'Completed';
+              setError('');
+              setErrorToast('');
+            } else if (grade !== 0) {
+              nextSubject.grade = grade;
+              const message = 'Grade must be 1.00 through 5.00 in increments of 0.25.';
+              setErrorToast(message);
+              setError('');
+              window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
+            } else {
+              nextSubject.grade = null;
+            }
+          }
+
+          return nextSubject;
+        }),
+      }));
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : 'Unable to update this grade.');
+    }
   };
 
   const handleSaveRecord = async () => {
     if (!report) return;
-    setSaving(true); setError(''); setMessage('');
     try {
+      const invalidGradeIndex = record.subjects.findIndex((subject) => {
+        const isIncomplete = String(subject.status || '').toLowerCase() === 'incomplete';
+        if (isIncomplete) return subject.grade !== null && subject.grade !== undefined;
+        return !isAllowedAcademicGrade(subject.grade);
+      });
+      if (invalidGradeIndex >= 0) {
+        const invalidGrade = record.subjects[invalidGradeIndex];
+        const isIncomplete = String(invalidGrade.status || '').toLowerCase() === 'incomplete';
+        const message = isIncomplete
+          ? `Invalid grade for ${invalidGrade.subjectCode || `subject ${invalidGradeIndex + 1}`}. Grade must be blank when status is Incomplete.`
+          : `Invalid grade for ${invalidGrade.subjectCode || `subject ${invalidGradeIndex + 1}`}. Grade must be 1.00 through 5.00 in increments of 0.25.`;
+        setErrorToast(message);
+        window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
+        throw new Error(message);
+      }
+      setSaving(true); setError(''); setMessage('');
       await saveAcademicRecord(report.student.institutionId, record);
       await loadReport(report.student.institutionId);
       setMessage('Academic record saved to the shared student record.');
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Unable to save academic record.');
+      const message = requestError instanceof Error ? requestError.message : 'Unable to save academic record.';
+      setError('');
+      setErrorToast(message);
+      window.setTimeout(() => setErrorToast((current) => current === message ? '' : current), 5000);
     } finally { setSaving(false); }
   };
 
@@ -310,6 +373,19 @@ export const BackendAcademicRecordManager: React.FC = () => {
 
           <section className="admin-panel admin-panel-body">
             <div className="admin-section-heading mb-4"><div><h3>Selected academic period</h3><p>{selectedPeriodLabel}</p></div></div>
+            {errorToast && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="sticky top-4 z-40 mb-4 flex max-w-xl items-start gap-3 rounded-xl border border-rose-300 bg-white px-4 py-3 text-sm font-semibold text-rose-800 shadow-xl"
+              >
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>{errorToast}</span>
+                <button type="button" aria-label="Dismiss error" onClick={() => setErrorToast('')} className="ml-2 text-rose-500 hover:text-rose-700">
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <div className="admin-form-grid">
               <label className="admin-control-label">Academic year<input value={record.academicYear} onChange={(event) => setRecord((current) => ({ ...current, academicYear: event.target.value }))} placeholder="2026-2027" className="mt-1 w-full px-3 py-2 text-sm" /></label>
               <label className="admin-control-label">Semester<input value={record.semester} onChange={(event) => setRecord((current) => ({ ...current, semester: event.target.value }))} placeholder="1st Semester" className="mt-1 w-full px-3 py-2 text-sm" /></label>
@@ -319,9 +395,12 @@ export const BackendAcademicRecordManager: React.FC = () => {
                 <input aria-label={`Subject code ${index + 1}`} value={subject.subjectCode} onChange={(event) => updateSubject(index, 'subjectCode', event.target.value)} placeholder="Code" />
                 <input aria-label={`Subject name ${index + 1}`} value={subject.subjectName} onChange={(event) => updateSubject(index, 'subjectName', event.target.value)} placeholder="Subject name" />
                 <input type="number" min="0.5" max="30" step="0.5" value={subject.units} onChange={(event) => updateSubject(index, 'units', Number(event.target.value))} aria-label={`Units for subject ${index + 1}`} />
-                <input type="number" min="0" max="5" step="0.01" value={subject.grade} onChange={(event) => updateSubject(index, 'grade', Number(event.target.value))} aria-label={`Grade for subject ${index + 1}`} />
+                <input type="number" min="1" max="5" step="0.25" value={subject.grade ?? ''} disabled={String(subject.status || '').toLowerCase() === 'incomplete'} onChange={(event) => updateSubject(index, 'grade', event.target.value === '' ? null : Number(event.target.value))} aria-label={`Grade for subject ${index + 1}`} />
                 <label className="flex items-center gap-1 text-xs font-semibold"><input type="checkbox" checked={subject.isMajor} onChange={(event) => updateSubject(index, 'isMajor', event.target.checked)} /> Major</label>
-                <input aria-label={`Status for subject ${index + 1}`} value={subject.status} onChange={(event) => updateSubject(index, 'status', event.target.value)} placeholder="Status" />
+                <select aria-label={`Status for subject ${index + 1}`} value={String(subject.status || '').toLowerCase() === 'incomplete' ? 'Incomplete' : 'Completed'} onChange={(event) => updateSubject(index, 'status', event.target.value)}>
+                  <option value="Completed">Completed</option>
+                  <option value="Incomplete">Incomplete</option>
+                </select>
                 <button type="button" aria-label={`Remove subject ${index + 1}`} onClick={() => setRecord((current) => ({ ...current, subjects: current.subjects.filter((_, subjectIndex) => subjectIndex !== index) }))} className="admin-icon-button border-rose-200 text-rose-600"><Trash2 className="h-4 w-4" /></button>
               </div></div>)}
               {record.subjects.length === 0 && <div className="admin-empty-state py-8"><BookOpen /><strong>No subjects in this period</strong><span>Add a subject to begin the record.</span></div>}
